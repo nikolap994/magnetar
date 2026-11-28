@@ -64,4 +64,15 @@ func TestWithin(t *testing.T) {
 	if _, err := Within(base, "..", "dl-other", "x"); err == nil {
 		t.Error("sibling with shared prefix accepted")
 	}
+	// Legitimate names that merely contain ".." must be allowed (e.g. the
+	// album "...And Justice for All", or "Movie..2020.mkv").
+	for _, elems := range [][]string{
+		{"...And Justice for All", "01 Blackened.flac"},
+		{"Movie..2020.mkv"},
+	} {
+		want := filepath.Join(append([]string{base}, elems...)...)
+		if got, err := Within(base, elems...); err != nil || got != want {
+			t.Errorf("Within(%q) = %q, %v; want %q", elems, got, err, want)
+		}
+	}
 }

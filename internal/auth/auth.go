@@ -198,6 +198,9 @@ func NewLimiter() *Limiter { return &Limiter{attempts: map[string][]time.Time{}}
 const (
 	maxFailures   = 5
 	failureWindow = 5 * time.Minute
+	// maxTrackedClients bounds the map so a flood of failed logins from many
+	// different source addresses cannot grow memory without limit.
+	maxTrackedClients = 4096
 )
 
 // Allowed reports whether addr may try again.
@@ -223,6 +226,16 @@ func (l *Limiter) Allowed(addr string) bool {
 func (l *Limiter) Fail(addr string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	// When the map grows large, drop addresses with no failures left in the
+	// window. Only runs at the cap, so a flood stays O(n) occasionally, not per call.
+	if _, tracked := l.attempts[addr]; !tracked && len(l.attempts) >= maxTrackedClients {
+		cut := time.Now().Add(-failureWindow)
+		for a, ts := range l.attempts {
+			if len(ts) == 0 || ts[len(ts)-1].Before(cut) {
+				delete(l.attempts, a)
+			}
+		}
+	}
 	l.attempts[addr] = append(l.attempts[addr], time.Now())
 }
 

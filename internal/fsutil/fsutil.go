@@ -65,9 +65,6 @@ func Within(base string, elems ...string) (string, error) {
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
 		return "", fmt.Errorf("%w: %q", ErrOutside, joined)
 	}
-	if strings.Contains(joined, "..") {
-		return "", fmt.Errorf("%w: %q", ErrOutside, joined)
-	}
 	if joined == base {
 		return joined, nil
 	}

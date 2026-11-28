@@ -1,9 +1,26 @@
 package auth
 
 import (
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestLimiterBoundsMap(t *testing.T) {
+	l := NewLimiter()
+	old := time.Now().Add(-time.Hour) // older than failureWindow
+	for i := 0; i < maxTrackedClients; i++ {
+		l.attempts[strconv.Itoa(i)] = []time.Time{old}
+	}
+	l.Fail("fresh-client") // over the cap with a new address -> sweeps the stale ones
+	if n := len(l.attempts); n != 1 {
+		t.Fatalf("map not swept: have %d entries, want 1", n)
+	}
+	if !l.Allowed("fresh-client") {
+		t.Error("fresh client should still be allowed after one failure")
+	}
+}
 
 func TestPasswordRoundTrip(t *testing.T) {
 	h, err := HashPassword("correct horse battery")
