@@ -2,8 +2,8 @@
 
 package version
 
-// versionToChar converts an integer version number (0–35) to an ASCII byte.
-// 0–9 → '0'–'9'
+// versionToChar converts an integer version number (0-35) to an ASCII byte.
+// 0-9 → '0'-'9'
 // 10-35 → 'A'-'Z'
 func versionToChar(v int) byte {
 	switch {

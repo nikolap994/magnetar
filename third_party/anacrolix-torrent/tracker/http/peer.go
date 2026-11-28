@@ -48,7 +48,7 @@ func (p *Peer) FromDictInterface(d map[string]interface{}) error {
 	}
 	p.IP = net.ParseIP(ipStr)
 	if p.IP == nil {
-		// Don't let garbage like "not-an-ip" through — a nil IP would cause
+		// Don't let garbage like "not-an-ip" through - a nil IP would cause
 		// problems when we actually try to connect to this peer later.
 		return errPeerDictMissingIP
 	}

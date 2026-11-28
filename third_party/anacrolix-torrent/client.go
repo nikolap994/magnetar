@@ -171,7 +171,7 @@ func (cl *Client) LocalPort() (port int) {
 // OnLPDAnnouncement implements lpdClient. It adds addr to any torrent matching
 // an announced infohash, and also to all other active torrents (LPD is the
 // only source of local IPs). Private torrents (BEP 27) are skipped on both
-// paths — they must not receive peers via local discovery.
+// paths - they must not receive peers via local discovery.
 func (cl *Client) OnLPDAnnouncement(addr string, infohashes []string) {
 	announced := make(map[*Torrent]struct{}, len(infohashes))
 	for _, ihHex := range infohashes {
@@ -206,7 +206,7 @@ func (cl *Client) OnLPDAnnouncement(addr string, infohashes []string) {
 
 // TorrentInfohashesAndPort implements lpdClient. It returns a snapshot of
 // active torrent infohash hex strings and the listen port. Private torrents
-// (BEP 27) are excluded — they must not be announced via Local Peer
+// (BEP 27) are excluded - they must not be announced via Local Peer
 // Discovery (BEP 14).
 func (cl *Client) TorrentInfohashesAndPort() (port int, infohashes []string) {
 	cl.rLock()

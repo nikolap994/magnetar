@@ -1127,7 +1127,7 @@ func (t *Torrent) haveInfo() bool {
 // `private=1` flag. Private torrents must not be announced via DHT, must
 // not participate in PEX, and must not be discovered or announced via
 // Local Peer Discovery (BEP 14). Returns false when info has not yet been
-// loaded (e.g. magnet that hasn't fetched metadata yet) — callers that need
+// loaded (e.g. magnet that hasn't fetched metadata yet) - callers that need
 // to be conservative should also check haveInfo().
 func (t *Torrent) isPrivate() bool {
 	if t.info == nil {

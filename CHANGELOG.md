@@ -5,6 +5,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.5] - 2026-11-28
+
+### Added
+- Share completed files over the private local network with 24-hour, revocable links.
+
+### Changed
+- Web and Android clients no longer show desktop-only controls that cannot work there.
+- Speed mode choices and dropdown arrows now have clearer alignment and spacing.
+
 ## [0.8.4] - 2026-11-28
 
 ### Changed

@@ -32,7 +32,7 @@ function bytes(n) {
   const v = n / 1024 ** i;
   return (v >= 100 || i === 0 ? v.toFixed(0) : v.toFixed(1)) + " " + UNITS[i];
 }
-const rate = (n) => (n > 0 ? bytes(n) + "/s" : "–");
+const rate = (n) => (n > 0 ? bytes(n) + "/s" : "-");
 function eta(s) {
   if (s == null || s < 0) return "∞";
   if (s < 60) return s + "s";
@@ -41,7 +41,7 @@ function eta(s) {
   return Math.floor(s / 86400) + "d " + Math.floor((s % 86400) / 3600) + "h";
 }
 const pct = (p) => (p >= 1 ? "100%" : (Math.floor(p * 1000) / 10).toFixed(1) + "%");
-const fmtDate = (d) => (d ? new Date(d).toLocaleString() : "–");
+const fmtDate = (d) => (d ? new Date(d).toLocaleString() : "-");
 
 /* ---------- speed-limit inputs with automatic units ---------- */
 // Limits are stored in KiB/s. Each <input class="rate"> becomes a hidden field
@@ -101,10 +101,20 @@ const state = {
   tab: "overview",
   history: [],
   settings: null,
+  localDesktop: false,
+  canUpdate: false,
   pendingFiles: [],
   pendingRemove: new Map(), // hash -> expires: removed in the UI, awaiting the server
   pendingState: new Map(),  // hash -> {paused, expires}: optimistic pause/resume
 };
+
+function applyCapabilities(caps = {}) {
+  state.localDesktop = !!caps.localDesktop;
+  state.canUpdate = !!caps.updates;
+  $$("[data-local-desktop]").forEach((el) => { el.hidden = !state.localDesktop; });
+  $("#update-pill").hidden = !state.canUpdate;
+  $(".update-card").hidden = !state.canUpdate;
+}
 
 // overlayPending makes just-clicked actions show instantly, before the server
 // round-trip, and self-heals from the next live update.
@@ -161,6 +171,7 @@ async function boot() {
   let s;
   try { s = await api("/api/session"); } catch (e) { return showFatal(e); }
   if (!s.authenticated) return showLogin(s);
+  applyCapabilities(s.capabilities);
   $("#login").hidden = true;
   $("#app").hidden = false;
   $("#about-ver").textContent = s.version;
@@ -250,7 +261,7 @@ function connect() {
     if (n.type === "finish") { checkFinish();
 // Whether this computer can allow Magnetar through its firewall (Windows).
 state.canFirewall = false;
-api("/api/remote").then((r) => { state.canFirewall = !!r.canFirewall; }).catch(() => {}); return; }
+api("/api/remote").then((r) => { state.canFirewall = state.localDesktop && !!r.canFirewall; }).catch(() => {}); return; }
     if (n.type === "completed") {
       toast("Download complete: " + n.name); // the desktop notification comes from Magnetar itself
     } else if (n.type === "error") toast(n.name + ": " + n.message, "err");
@@ -481,7 +492,7 @@ function renderStats() {
   showAltPanel(!!s.altSpeed);
   $("#g-peers").textContent = s.peers ?? 0;
   $("#g-dht").textContent = s.dhtNodes ?? 0;
-  $("#g-port").textContent = s.listenPort || "–";
+  $("#g-port").textContent = s.listenPort || "-";
   renderConnection();
   const sec = $("#g-security");
   const parts = [];
@@ -605,13 +616,13 @@ function updateRow(row, t) {
   r.pill.className = "pill " + t.state;
   set(r.pill, t.state === "metadata" ? "fetching metadata" : t.state);
   set(r.sub, subtitle(t));
-  set(r.size, t.size ? bytes(t.size) : "–");
+  set(r.size, t.size ? bytes(t.size) : "-");
   r.bar.className = "bar " + t.state;
   r.bar.firstChild.style.width = (t.progress * 100).toFixed(2) + "%";
   set(r.pct, t.state === "metadata" ? "Waiting for peers…" : pct(t.progress) + (t.size && t.progress < 1 ? " of " + bytes(t.size) : ""));
   set(r.down, rate(t.downRate));
   set(r.up, rate(t.upRate));
-  set(r.eta, t.state === "downloading" ? eta(t.eta) : "–");
+  set(r.eta, t.state === "downloading" ? eta(t.eta) : "-");
   set(r.peers, t.peers + (t.knownPeers > t.peers ? " / " + t.knownPeers : ""));
   set(r.ratio, t.ratio.toFixed(2));
   const paused = t.state === "paused";
@@ -756,7 +767,7 @@ function contextMenu(e, hash) {
     item("Speed limit…", "gauge", () => openLimitDialog(targets)),
     item("Play", "play", () => playTorrent(hash)),
     item("Cast to TV", "cast", () => castTorrent(hash)),
-    item("Open folder", "folder", () => openFolder(hash)),
+    ...(state.localDesktop ? [item("Open folder", "folder", () => openFolder(hash))] : []),
     item("Move files to…", "move", () => moveTo(targets)),
     item("Copy magnet link", "copy", () => copyMagnet(hash)),
     item("Details", "file", () => openDetail(hash)),
@@ -844,7 +855,7 @@ function renderDetail(d, force) {
     h("button", { class: "btn ghost sm", onclick: () => act(paused ? "resume" : "pause", [d.hash]) }, icon(paused ? "play" : "pause"), h("span", { text: paused ? "Resume" : "Pause" })),
     h("button", { class: "btn ghost sm", onclick: () => act("recheck", [d.hash]) }, icon("refresh"), h("span", { text: "Verify" })),
     bestMediaFile(d) ? h("button", { class: "btn ghost sm", onclick: () => openPreview(d, bestMediaFile(d)) }, icon("play"), h("span", { text: "Play" })) : null,
-    d.files.length ? h("button", { class: "btn ghost sm", onclick: () => openFolder(d.hash) }, icon("folder"), h("span", { text: "Open folder" })) : null,
+    state.localDesktop && d.files.length ? h("button", { class: "btn ghost sm", onclick: () => openFolder(d.hash) }, icon("folder"), h("span", { text: "Open folder" })) : null,
     h("button", { class: "btn ghost sm", onclick: () => copyMagnet(d.hash) }, icon("copy"), h("span", { text: "Magnet" })),
     h("button", { class: "btn ghost sm danger", onclick: () => confirmRemove([d.hash]) }, icon("trash"), h("span", { text: "Remove" })),
   ].filter(Boolean));
@@ -857,14 +868,14 @@ function renderDetail(d, force) {
   body.scrollTop = scroll;
 }
 
-const kv = (pairs) => h("dl", { class: "kv" }, pairs.filter(Boolean).flatMap(([k, v, cls]) => [h("dt", { text: k }), h("dd", { class: cls, text: v ?? "–" })]));
+const kv = (pairs) => h("dl", { class: "kv" }, pairs.filter(Boolean).flatMap(([k, v, cls]) => [h("dt", { text: k }), h("dd", { class: cls, text: v ?? "-" })]));
 const stat = (v, label) => h("div", { class: "stat" }, h("b", { text: v }), h("span", { text: label }));
 
 const TABS = {
   overview(d) {
     return h("div", {},
       h("div", { class: "stat-grid" },
-        stat(rate(d.downRate), "Download"), stat(rate(d.upRate), "Upload"), stat(d.state === "downloading" ? eta(d.eta) : "–", "ETA"),
+        stat(rate(d.downRate), "Download"), stat(rate(d.upRate), "Upload"), stat(d.state === "downloading" ? eta(d.eta) : "-", "ETA"),
         stat(bytes(d.downloaded), "Downloaded"), stat(bytes(d.uploaded), "Uploaded"), stat(d.ratio.toFixed(2), "Ratio"),
       ),
       h("label", { class: "switch" },
@@ -879,7 +890,7 @@ const TABS = {
           : `${d.availability.toFixed(2)} complete copies among connected peers`],
         ["Speed limit", d.downLimit || d.upLimit ? `↓ ${d.downLimit ? rate(d.downLimit) : "no limit"} · ↑ ${d.upLimit ? rate(d.upLimit) : "no limit"}` : "Global limits only"],
         ["Info hash", d.hash, "mono"],
-        ["Pieces", d.numPieces ? `${d.numPieces.toLocaleString()} × ${bytes(d.pieceSize)}` : "–"],
+        ["Pieces", d.numPieces ? `${d.numPieces.toLocaleString()} × ${bytes(d.pieceSize)}` : "-"],
         ["Peers", `${d.peers} connected · ${d.seeds} seeds · ${d.knownPeers} known`],
         ["Added", fmtDate(d.addedAt)],
         ["Completed", fmtDate(d.completedAt)],
@@ -955,7 +966,7 @@ const TABS = {
       h("thead", {}, h("tr", {}, ["Address", "Client", "Progress", "Down", "Up", "Via", ""].map((x) => h("th", { text: x })))),
       h("tbody", {}, d.peerList.map((p) => h("tr", {},
         h("td", { class: "mono" }, p.country ? h("span", { class: "flag", title: p.country }, flagEmoji(p.country), " ") : null, h("span", { text: p.addr, title: p.addr + " (" + p.network + ")" })),
-        h("td", { text: p.client || "–", title: p.client || "" }),
+        h("td", { text: p.client || "-", title: p.client || "" }),
         h("td", { text: pct(p.progress) }),
         h("td", { text: rate(p.downRate) }),
         h("td", { text: rate(p.upRate) }),
@@ -1108,8 +1119,9 @@ function fileRow(d, f, depth) {
   const acts = h("div", { class: "file-actions" },
     kind === "video" || kind === "audio" ? h("button", { class: "btn icon", title: "Play", onclick: () => openPreview(d, f) }, icon("play")) : null,
     kind === "image" || kind === "text" ? h("button", { class: "btn icon", title: "Quick look", onclick: () => openPreview(d, f) }, icon("eye")) : null,
-    f.progress >= 1 && !blocked ? h("button", { class: "btn icon", title: "Open", onclick: () => fileAction(d.hash, f.index, "open") }, icon("external")) : null,
-    f.completed > 0 ? h("button", { class: "btn icon", title: "Show in folder", onclick: () => fileAction(d.hash, f.index, "reveal") }, icon("folder")) : null);
+    state.localDesktop && f.progress >= 1 && !blocked ? h("button", { class: "btn icon", title: "Open", "aria-label": "Open", onclick: () => fileAction(d.hash, f.index, "open") }, icon("external")) : null,
+    state.localDesktop && f.completed > 0 ? h("button", { class: "btn icon", title: "Show in folder", "aria-label": "Show in folder", onclick: () => fileAction(d.hash, f.index, "reveal") }, icon("folder")) : null,
+    f.progress >= 1 ? h("button", { class: "btn icon", title: "Share on local network", "aria-label": "Share on local network", onclick: () => shareFile(d.hash, f.index) }, icon("share")) : null);
   return indent(h("div", { class: "file" + (f.priority === 0 ? " skip" : ""), role: "treeitem" },
     h("div", { class: "fp with-icon", title: f.path }, fileIcon(f.path), h("span", { text: f.path.split("/").pop() })), acts,
     prioSelect(f.priority, (v) => setPrio(d.hash, [f.index], v)),
@@ -1821,7 +1833,9 @@ function detectUnsupportedAudio(el) {
     done = true;
     el.removeEventListener("timeupdate", check);
     if (audio === 0) {
-      $("#pl-status").textContent = "No sound? This file's audio format (often AC3/DTS in movies) can't play here — use Cast to TV or Open in system player for sound.";
+      $("#pl-status").textContent = state.localDesktop
+        ? "No sound? This file's audio format (often AC3/DTS in movies) can't play here - use Cast to TV or Open in system player for sound."
+        : "No sound? This file's audio format (often AC3/DTS in movies) can't play in this browser - try Cast to TV or download it to this device.";
       $("#pl-status").classList.add("warn");
     }
   };
@@ -1852,7 +1866,8 @@ function openPreview(d, f) {
   $("#pl-cast").hidden = !(kind === "video" || kind === "audio");
   stopPlayer();
   $("#pl-title").textContent = f.path.split("/").pop();
-  $("#pl-open").hidden = f.progress < 1 || BLOCKED_EXT.has(extOf(f.path));
+  $("#pl-open").hidden = !state.localDesktop || f.progress < 1 || BLOCKED_EXT.has(extOf(f.path));
+  $("#pl-reveal").hidden = !state.localDesktop || f.completed <= 0;
   const src = contentURL(d.hash, f.index);
   if (kind === "video" || kind === "audio") {
     const el = h(kind, { controls: true, autoplay: true, preload: "auto" });
@@ -1870,7 +1885,9 @@ function openPreview(d, f) {
     if (kind === "video") { loadSavedSubs(el, d.hash, f.index); detectUnsupportedAudio(el); }
     el.addEventListener("error", () => playerMessage(
       "This file can't be played inside Magnetar (its format or codec isn't supported by the built-in player)." +
-      (f.progress < 1 ? " Wait until it finishes, then open it in your system player." : " Open it in your system player instead.")));
+      (state.localDesktop
+        ? (f.progress < 1 ? " Wait until it finishes, then open it in your system player." : " Open it in your system player instead.")
+        : " Try Cast to TV or download the file to this device.")));
     el.src = src;
     $("#pl-stage").replaceChildren(el, ...(f.progress < 1 ? [streamBufferingOverlay(el)] : []));
     $("#pl-status").className = "muted";
@@ -1899,6 +1916,42 @@ async function fileAction(hash, index, action) {
 async function openFolder(hash) {
   try { await api(`/api/torrents/${hash}/open-folder`, { method: "POST" }); } catch (e) { fail(e); }
 }
+let shareToken = "";
+async function shareFile(hash, index) {
+  try {
+    const share = await api("/api/shares", { method: "POST", body: { hash, index } });
+    shareToken = share.token;
+    $("#share-name").textContent = share.name;
+    $("#share-links").replaceChildren(...share.urls.map((url, i) => {
+      const input = h("input", { type: "text", readonly: true, value: url, "aria-label": `Share link ${i + 1}` });
+      const copy = h("button", { type: "button", class: "btn ghost", onclick: async () => {
+        try {
+          if (!navigator.clipboard?.writeText) throw new Error("clipboard is unavailable");
+          await navigator.clipboard.writeText(input.value);
+          toast("Share link copied");
+        } catch {
+          input.focus();
+          input.select();
+          toast("Link selected - copy it to share", "err");
+        }
+      } }, icon("copy"), h("span", { text: "Copy" }));
+      return h("div", { class: "share-link" }, input, copy);
+    }));
+    $("#dlg-share").showModal();
+  } catch (e) { fail(e); }
+}
+$("#share-revoke").addEventListener("click", async () => {
+  if (!shareToken) return;
+  const btn = $("#share-revoke");
+  btn.disabled = true;
+  try {
+    await api("/api/shares/" + shareToken, { method: "DELETE" });
+    shareToken = "";
+    $("#dlg-share").close();
+    toast("Share link revoked");
+  } catch (e) { fail(e); }
+  finally { btn.disabled = false; }
+});
 async function playTorrent(hash) {
   try {
     const d = await api(`/api/torrents/${hash}`);
@@ -1990,7 +2043,7 @@ async function castFlow(hash, index, title) {
     const dev = devices.length === 1 ? devices[0] : await pickCastDevice(devices);
     if (!dev) return;
     await api("/api/cast", { method: "POST", body: { device: dev.id, hash, title, index } });
-    toast(`Casting to ${dev.name} — control playback on the TV.`);
+    toast(`Casting to ${dev.name} - control playback on the TV.`);
   } catch (e) { fail(e); } finally { btn.disabled = false; }
 }
 function pickCastDevice(devices) {
@@ -2079,10 +2132,10 @@ async function renderRemote() {
     // make this a clear first step rather than a buried hint.
     if (rs.canFirewall) {
       kids.push(h("div", { class: "fw-step" },
-        h("p", { text: "Phones can't connect until Magnetar is allowed through Windows Firewall — one approval." }),
+        h("p", { text: "Phones can't connect until Magnetar is allowed through Windows Firewall - one approval." }),
         h("button", { type: "button", class: "btn primary sm", onclick: async (e) => {
           e.currentTarget.disabled = true;
-          try { await api("/api/system/firewall", { method: "POST" }); toast("Allowed through the firewall — your phone can connect now"); }
+          try { await api("/api/system/firewall", { method: "POST" }); toast("Allowed through the firewall - your phone can connect now"); }
           catch (err) { fail(err); } finally { e.currentTarget.disabled = false; }
         } }, h("span", { text: "Allow through Windows Firewall" }))));
     }
@@ -2229,10 +2282,10 @@ function renderSearch() {
   $$(".sr-table th[data-k]").forEach((th) => th.classList.toggle("sorted", th.dataset.k === k));
   $("#sr-body").replaceChildren(...list.map((r) => h("tr", {},
     h("td", {}, h("span", { class: "ft-wrap" }, fileIcon(r.title)), " ", r.page ? h("a", { href: r.page, target: "_blank", rel: "noopener noreferrer", text: r.title }) : r.title),
-    h("td", { class: "num", text: r.size ? bytes(r.size) : "–" }),
+    h("td", { class: "num", text: r.size ? bytes(r.size) : "-" }),
     h("td", { class: "num seeds", text: String(r.seeders) }),
     h("td", { class: "num", text: String(r.leechers) }),
-    h("td", { class: "num", text: r.date && !r.date.startsWith("0001") ? new Date(r.date).toLocaleDateString() : "–" }),
+    h("td", { class: "num", text: r.date && !r.date.startsWith("0001") ? new Date(r.date).toLocaleDateString() : "-" }),
     h("td", { text: r.indexer }),
     h("td", {}, h("button", { type: "button", class: "btn ghost sm", onclick: (e) => openResult(r, e.currentTarget) }, icon("down"), h("span", { text: "Add" }))))));
 }
@@ -2650,7 +2703,7 @@ function renderStatsTable(history) {
   $("#st-table").replaceChildren(rows.length ? h("table", { class: "table" },
     h("thead", {}, h("tr", {}, ["Hour", "Downloaded", "Uploaded", "Avg ↓", "Avg ↑"].map((c) => h("th", { text: c })))),
     h("tbody", {}, rows.map(([hr, v]) => h("tr", {},
-      h("td", { text: `${hhmm(hr)}–${hhmm(hr + 3600)}` }), h("td", { text: bytes(v.down) }), h("td", { text: bytes(v.up) }),
+      h("td", { text: `${hhmm(hr)}-${hhmm(hr + 3600)}` }), h("td", { text: bytes(v.down) }), h("td", { text: bytes(v.up) }),
       h("td", { text: rate(Math.round(v.down / 3600)) }), h("td", { text: rate(Math.round(v.up / 3600)) })))))
     : h("p", { class: "muted", text: "No data yet." }));
 }

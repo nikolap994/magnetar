@@ -39,6 +39,8 @@ Windows · macOS · Ubuntu/Debian · Docker · No ads · No telemetry
   quick look for images and text
 - **Cast to a TV** on your local network; the TV streams directly from Magnetar, including while the download is in
   progress
+- **Share completed files with another computer on your local network** after enabling local network access; links
+  are restricted to the private network, expire after 24 hours, and can be revoked
 - **Download queue**: a few torrents at a time, the rest start by themselves; force start and queue order
 - **RSS auto-download** with filters and a smart episode filter, a **watch folder**, and **create torrents** from your
   own files

@@ -43,6 +43,9 @@
     <color type="primary" scheme_preference="dark">#4c1d95</color>
   </branding>
   <releases>
+    <release version="0.8.5" date="2026-11-28">
+      <description><p>Share completed files over the private local network with 24-hour, revocable links, alongside improved phone controls and speed-limit layout.</p></description>
+    </release>
     <release version="0.8.4" date="2026-11-28">
       <description><p>Clearer desktop list headers and keyboard focus indicators, with refreshed app screenshots.</p></description>
     </release>

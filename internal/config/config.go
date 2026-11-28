@@ -279,7 +279,7 @@ func Defaults() Settings {
 		AltUploadLimitKBps:   256,
 		AltScheduleFrom:      "09:00",
 		AltScheduleTo:        "17:00",
-		AltScheduleDays:      0b0111110, // Monday–Friday
+		AltScheduleDays:      0b0111110, // Monday-Friday
 		ShowAddDialog:        true,
 		AppWindow:            true,
 		TrayIcon:             true,
@@ -362,7 +362,7 @@ func (s *Settings) Validate() error {
 		c.Name = strings.TrimSpace(c.Name)
 		switch {
 		case c.Name == "" || len(c.Name) > 40:
-			errs = append(errs, errors.New("category names must be 1–40 characters"))
+			errs = append(errs, errors.New("category names must be 1-40 characters"))
 		case strings.IndexFunc(c.Name, func(r rune) bool { return r < 32 || r == 127 }) >= 0:
 			errs = append(errs, fmt.Errorf("category %q contains control characters", c.Name))
 		case seen[strings.ToLower(c.Name)]:
@@ -541,7 +541,7 @@ func (s Settings) InAltSchedule(t time.Time) bool {
 	if from < to {
 		return day(t.Weekday()) && now >= from && now < to
 	}
-	// Overnight window, e.g. 22:00–06:00: the part after midnight belongs to the previous day.
+	// Overnight window, e.g. 22:00-06:00: the part after midnight belongs to the previous day.
 	if now >= from {
 		return day(t.Weekday())
 	}

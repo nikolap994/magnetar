@@ -84,9 +84,15 @@ func (s *Server) remoteStatus() remoteStatus {
 	}
 	rs.RestartRequired = st.WebHost != s.host || (rs.Enabled && st.RemoteHTTPS != (s.httpsPort > 0))
 	rs.HTTPS, rs.Fingerprint = s.httpsPort > 0, s.httpsFP
-	rs.CanFirewall = s.firewall != nil
 	if rs.Enabled {
-		for _, ip := range lanAddresses() {
+		addresses := lanAddresses()
+		if bind := net.ParseIP(st.WebHost); bind != nil && !bind.IsUnspecified() {
+			addresses = nil
+			if bind.IsPrivate() && bind.To4() != nil {
+				addresses = []string{bind.String()}
+			}
+		}
+		for _, ip := range addresses {
 			u := "http://" + net.JoinHostPort(ip, strconv.Itoa(s.port))
 			if s.httpsPort > 0 {
 				u = "https://" + net.JoinHostPort(ip, strconv.Itoa(s.httpsPort))
@@ -97,8 +103,14 @@ func (s *Server) remoteStatus() remoteStatus {
 	return rs
 }
 
+func (s *Server) remoteStatusFor(r *http.Request) remoteStatus {
+	rs := s.remoteStatus()
+	rs.CanFirewall = s.firewall != nil && localOnly(r) == nil
+	return rs
+}
+
 func (s *Server) handleRemote(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, s.remoteStatus())
+	writeJSON(w, s.remoteStatusFor(r))
 }
 
 // handleRemoteSet turns access from other devices on or off. Turning it on
@@ -134,7 +146,7 @@ func (s *Server) handleRemoteSet(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	rs := s.remoteStatus()
+	rs := s.remoteStatusFor(r)
 	writeJSON(w, rs)
 	if req.Restart && rs.RestartRequired && s.restart != nil {
 		go func() {

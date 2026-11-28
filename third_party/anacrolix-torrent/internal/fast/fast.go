@@ -26,7 +26,7 @@ const DefaultK = 10
 //
 // k is the requested set size, numPieces is the total number of pieces in
 // the torrent, infoHash is the torrent's 20-byte info hash, and ip is the
-// remote peer's address (IPv4 only — IPv6 returns nil per BEP 6).
+// remote peer's address (IPv4 only - IPv6 returns nil per BEP 6).
 //
 // The algorithm follows BEP 6's reference pseudocode exactly so the remote
 // peer can independently re-derive and verify the set.

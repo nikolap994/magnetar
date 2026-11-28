@@ -58,6 +58,7 @@ func TestUIOpenTorrentFileShowsPreview(t *testing.T) {
 
 	req := httptest.NewRequest("POST", "/api/ui/open", &body)
 	req.Host = "127.0.0.1:8899"
+	req.RemoteAddr = "127.0.0.1:1234"
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	req.Header.Set("X-Magnetar-Request", "1")
 	req.Header.Set("Authorization", "Launch "+keys.NewLaunchToken())

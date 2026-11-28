@@ -25,6 +25,7 @@
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4.4 3 8 7 9 4-1 7-4.6 7-9V6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m9 12 2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5 15V6a2 2 0 0 1 2-2h8" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="6" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="18" cy="19" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m8.7 10.6 6.6-4.2m-6.6 7 6.6 4.2" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
     <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3v8M7 6a7 7 0 1 0 10 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
     <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14 3v5h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
     <symbol id="i-all" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="4" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="4" y="13" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="13" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
@@ -98,7 +99,7 @@
         <dl class="net">
           <div><dt>Peers</dt><dd id="g-peers">0</dd></div>
           <div><dt>DHT nodes</dt><dd id="g-dht">0</dd></div>
-          <div><dt>Port</dt><dd id="g-port">–</dd></div>
+          <div><dt>Port</dt><dd id="g-port">-</dd></div>
         </dl>
         <button class="conn-pill" id="g-conn" title="Connection status"><i class="dot"></i><span>Checking connection…</span></button>
         <div id="g-security" class="security-pill"><svg><use href="#i-shield"/></svg><span>Encrypted</span></div>
@@ -287,7 +288,7 @@
           <button type="button" data-sec="speed">Speed</button>
           <button type="button" data-sec="connection">Connection</button>
           <button type="button" data-sec="privacy">Privacy &amp; security</button>
-          <button type="button" data-sec="desktop">Desktop</button>
+          <button type="button" data-sec="desktop" data-local-desktop>Desktop</button>
           <button type="button" data-sec="notify">Notifications</button>
           <button type="button" data-sec="search">Search</button>
           <button type="button" data-sec="webui">Web interface</button>
@@ -343,7 +344,7 @@
               <div id="cat-editor" class="cat-editor"></div>
               <div class="row"><button type="button" class="btn ghost" id="cat-add"><svg><use href="#i-plus"/></svg><span>Add category</span></button></div>
             </div>
-            <div class="card">
+            <div class="card" data-local-desktop>
               <h3>When downloads finish</h3>
               <label class="field"><span>When nothing is left to download</span>
                 <select name="whenDone">
@@ -494,7 +495,7 @@
             <div class="row"><button type="button" class="btn ghost" id="btn-notify-test"><svg><use href="#i-bell"/></svg><span>Send a test message</span></button>
               <span class="muted small">Save the settings first.</span></div>
           </section>
-          <section data-sec="desktop">
+          <section data-sec="desktop" data-local-desktop>
             <label class="switch"><input type="checkbox" name="appWindow"><span></span>Open Magnetar in its own window (instead of a browser tab)</label>
             <label class="switch"><input type="checkbox" name="trayIcon"><span></span>Show tray icon <em class="muted">(applies after restart)</em></label>
             <label class="switch"><input type="checkbox" name="openBrowser"><span></span>Open the window when Magnetar starts</label>
@@ -586,7 +587,7 @@
                   </label>
                 </div>
               </div>
-              <button type="button" class="btn ghost danger" id="btn-quit"><svg><use href="#i-power"/></svg><span>Quit Magnetar</span></button>
+              <button type="button" class="btn ghost danger" id="btn-quit" data-local-desktop><svg><use href="#i-power"/></svg><span>Quit Magnetar</span></button>
             </div>
           </section>
         </div>
@@ -708,6 +709,19 @@
       <header><h2>Cast to TV</h2><button class="btn icon" value="cancel" formnovalidate><svg><use href="#i-x"/></svg></button></header>
       <p class="muted small" id="cast-hint">Choose a TV on your network.</p>
       <div id="cast-list" class="cast-list"></div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-share" class="dialog small">
+    <form method="dialog">
+      <header><h2>Share on your network</h2><button class="btn icon" value="cancel" formnovalidate><svg><use href="#i-x"/></svg></button></header>
+      <p class="muted small" id="share-name"></p>
+      <div id="share-links" class="share-links"></div>
+      <p class="muted small">Anyone on your local network with this link can download the file. The link expires after 24 hours; you can revoke it sooner.</p>
+      <footer>
+        <button type="button" class="btn ghost danger" id="share-revoke">Revoke link</button>
+        <button class="btn primary" value="ok">Done</button>
+      </footer>
     </form>
   </dialog>
 

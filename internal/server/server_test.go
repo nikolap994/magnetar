@@ -201,6 +201,58 @@ func TestDesktopActionsAreLocalOnly(t *testing.T) {
 	}
 }
 
+func TestSessionReportsDesktopCapabilitiesPerClient(t *testing.T) {
+	s, _ := newTestServer(t)
+	s.showUI = func(string) {}
+	for _, tt := range []struct {
+		remote string
+		want   string
+	}{
+		{remote: "127.0.0.1:5000", want: `"localDesktop":true`},
+		{remote: "192.168.1.20:5000", want: `"localDesktop":false`},
+	} {
+		rec := do(s, "GET", "/api/session", func(r *http.Request) { r.RemoteAddr = tt.remote })
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), tt.want) {
+			t.Errorf("remote %q: got %d %s, expected %s", tt.remote, rec.Code, rec.Body.String(), tt.want)
+		}
+	}
+}
+
+func TestDesktopControlsAreBlockedFromRemoteClients(t *testing.T) {
+	s, keys := newTestServer(t)
+	cookie := &http.Cookie{Name: sessionCookie, Value: keys.NewSession()}
+	for _, endpoint := range []struct{ method, path string }{
+		{"POST", "/api/shutdown"},
+		{"POST", "/api/system/register"},
+		{"POST", "/api/update/check"},
+		{"POST", "/api/ui/open"},
+	} {
+		rec := do(s, endpoint.method, endpoint.path, func(r *http.Request) {
+			r.RemoteAddr = "192.168.1.20:5000"
+			r.Header.Set(csrfHeader, "1")
+			r.AddCookie(cookie)
+		})
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("%s %s: got %d %s, want 403", endpoint.method, endpoint.path, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestRemoteClientsCannotChangeDesktopSettings(t *testing.T) {
+	s, keys := newTestServer(t)
+	req := httptest.NewRequest("PUT", "/api/settings", strings.NewReader(`{"autoStart":true}`))
+	req.Host = "127.0.0.1:8899"
+	req.RemoteAddr = "192.168.1.20:5000"
+	req.Header.Set(csrfHeader, "1")
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: keys.NewSession()})
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("got %d %s, want 403", rec.Code, rec.Body.String())
+	}
+}
+
 func TestCommandOnlyFromThisComputer(t *testing.T) {
 	s, keys := newTestServer(t)
 	_ = keys

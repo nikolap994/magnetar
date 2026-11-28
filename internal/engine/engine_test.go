@@ -149,7 +149,7 @@ func TestConnectionHealth(t *testing.T) {
 }
 
 func TestSpeedScheduleBoundaries(t *testing.T) {
-	s := config.Defaults() // 09:00–17:00 Mon–Fri
+	s := config.Defaults() // 09:00-17:00 Mon-Fri
 	s.AltScheduleEnabled = true
 	e := &Engine{settings: s, log: slog.New(slog.DiscardHandler),
 		downLimiter: rate.NewLimiter(rate.Inf, 1), upLimiter: rate.NewLimiter(rate.Inf, 1)}

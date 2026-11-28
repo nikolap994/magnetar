@@ -59,6 +59,7 @@ type Server struct {
 	applied   func(config.Settings)
 	cast      Caster
 	geo       *geoManager
+	shares    *shareStore
 	windows   atomic.Int32 // connected app windows (live event streams)
 	mux       *http.ServeMux
 }
@@ -108,7 +109,7 @@ type Updater interface {
 // New builds the server.
 func New(eng *engine.Engine, store *config.Store, keys *auth.Keyring, static fs.FS, logger *slog.Logger, o Options) *Server {
 	s := &Server{eng: eng, store: store, keys: keys, limiter: auth.NewLimiter(), log: logger, static: static,
-		port: o.Port, shutdown: o.Shutdown, register: o.Register, firewall: o.Firewall, autoStart: o.AutoStart, updater: o.Updater, showUI: o.ShowUI, rss: o.RSS, host: o.Host, restart: o.Restart, finish: o.Finish, cfgDir: o.ConfigDir, dataDir: o.DataDir, httpsPort: o.HTTPSPort, httpsFP: o.HTTPSFingerprint, applied: o.Applied, cast: o.Cast}
+		port: o.Port, shutdown: o.Shutdown, register: o.Register, firewall: o.Firewall, autoStart: o.AutoStart, updater: o.Updater, showUI: o.ShowUI, rss: o.RSS, host: o.Host, restart: o.Restart, finish: o.Finish, cfgDir: o.ConfigDir, dataDir: o.DataDir, httpsPort: o.HTTPSPort, httpsFP: o.HTTPSFingerprint, applied: o.Applied, cast: o.Cast, shares: newShareStore()}
 	s.geo = &geoManager{db: new(geoip.DB)}
 	s.routes()
 	go s.applyGeo(store.Get().ShowPeerCountries)
@@ -138,6 +139,9 @@ func (s *Server) routes() {
 	m.Handle("DELETE /api/peers/bans", s.authed(s.handleClearBans))
 	m.Handle("POST /api/trackers/public-list", s.authed(s.handleFetchTrackerList))
 	m.Handle("GET /api/torrents/{hash}/files/{index}/content", s.authed(s.handleFileContent))
+	m.Handle("POST /api/shares", s.authed(s.handleCreateShare))
+	m.Handle("DELETE /api/shares/{token}", s.authed(s.handleRevokeShare))
+	m.HandleFunc("GET /share/{token}", s.handleSharedDownload)
 	m.Handle("GET /api/torrents/{hash}/files/{index}/subtitles", s.authed(s.handleSubList))
 	m.Handle("GET /api/torrents/{hash}/files/{index}/subtitles/search", s.authed(s.handleSubSearch))
 	m.Handle("POST /api/torrents/{hash}/files/{index}/subtitles", s.authed(s.handleSubDownload))
@@ -227,7 +231,7 @@ func (s *Server) secure(next http.Handler) http.Handler {
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
 		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), interest-cohort=()")
-		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/auth/") {
+		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/auth/") || strings.HasPrefix(r.URL.Path, "/share/") {
 			h.Set("Cache-Control", "no-store")
 		}
 
@@ -360,10 +364,16 @@ func (s *Server) handleLaunch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
+	localDesktop := s.showUI != nil && localOnly(r) == nil
 	writeJSON(w, map[string]any{
 		"authenticated": s.isAuthed(r),
 		"passwordSet":   s.store.Get().PasswordHash != "",
 		"version":       engine.Version,
+		"capabilities": map[string]bool{
+			"localDesktop": localDesktop,
+			"updates":      localDesktop && s.updater != nil,
+			"lanSharing":   !config.IsLoopback(s.store.Get().WebHost),
+		},
 	})
 }
 
@@ -684,12 +694,6 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	next.PasswordHash = cur.PasswordHash // only changed via /api/password
-	// Running programs and powering off can only be set up on this computer,
-	// never from a phone or another device that knows the password.
-	if (next.OnCompleteCommand != cur.OnCompleteCommand || next.WhenDone != cur.WhenDone) && localOnly(r) != nil {
-		writeErr(w, http.StatusForbidden, errors.New("the command to run and the power action can only be changed on the computer running Magnetar"))
-		return
-	}
 	// An empty proxy password keeps the saved one (the UI never receives it);
 	// clearing the username or the proxy removes it.
 	if next.ProxyPassword == "" && next.ProxyUsername != "" && next.ProxyUsername == cur.ProxyUsername && next.ProxyHost == cur.ProxyHost {
@@ -719,11 +723,27 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	if next.NotifyTelegramToken == "" && next.NotifyTelegramChat != "" {
 		next.NotifyTelegramToken = cur.NotifyTelegramToken
 	}
-	s.commitSettings(w, cur, next)
+	s.commitSettings(w, r, cur, next)
+}
+
+func desktopSettingsChanged(cur, next config.Settings) bool {
+	return cur.AppWindow != next.AppWindow ||
+		cur.AutoStart != next.AutoStart ||
+		cur.Notifications != next.Notifications ||
+		cur.OpenBrowser != next.OpenBrowser ||
+		cur.ShowAddDialog != next.ShowAddDialog ||
+		cur.TrayIcon != next.TrayIcon ||
+		cur.AutoUpdateCheck != next.AutoUpdateCheck ||
+		cur.WhenDone != next.WhenDone ||
+		cur.OnCompleteCommand != next.OnCompleteCommand
 }
 
 // commitSettings validates and applies next, writing the result (or error).
-func (s *Server) commitSettings(w http.ResponseWriter, cur, next config.Settings) {
+func (s *Server) commitSettings(w http.ResponseWriter, r *http.Request, cur, next config.Settings) {
+	if desktopSettingsChanged(cur, next) && localOnly(r) != nil {
+		writeErr(w, http.StatusForbidden, errors.New("desktop settings and power actions can only be changed on the computer running Magnetar"))
+		return
+	}
 	if err := next.Validate(); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -761,7 +781,7 @@ func (s *Server) handleResetSettings(w http.ResponseWriter, r *http.Request) {
 	def.WebHost, def.WebPort = cur.WebHost, cur.WebPort
 	def.PasswordHash = cur.PasswordHash
 	def.Categories = cur.Categories
-	s.commitSettings(w, cur, def)
+	s.commitSettings(w, r, cur, def)
 }
 
 func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
@@ -807,6 +827,14 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleShutdown(w http.ResponseWriter, r *http.Request) {
+	if err := localOnly(r); err != nil {
+		writeErr(w, http.StatusForbidden, errors.New("Magnetar can only be quit on the computer running it"))
+		return
+	}
+	if s.shutdown == nil {
+		writeErr(w, http.StatusNotImplemented, errors.New("quitting Magnetar is not available in this mode"))
+		return
+	}
 	writeJSON(w, map[string]bool{"ok": true})
 	go func() {
 		time.Sleep(200 * time.Millisecond)
@@ -931,7 +959,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	snapshot := func() error {
 		var update any
-		if s.updater != nil {
+		if s.updater != nil && localOnly(r) == nil {
 			update = s.updater.Status()
 		}
 		b, changed, err := current.delta(s.eng.List(), s.eng.Stats(), update)
@@ -985,6 +1013,10 @@ func (s *Server) WindowConnected() bool { return s.windows.Load() > 0 }
 // A .torrent file (multipart field "torrent") is read into a preview first,
 // so the add dialog shows its files and asks before anything downloads.
 func (s *Server) handleUIOpen(w http.ResponseWriter, r *http.Request) {
+	if err := localOnly(r); err != nil {
+		writeErr(w, http.StatusForbidden, errors.New("the desktop window can only be opened on the computer running Magnetar"))
+		return
+	}
 	if s.showUI == nil {
 		writeErr(w, http.StatusNotImplemented, errors.New("no desktop window in this mode"))
 		return
@@ -1053,6 +1085,10 @@ func (s *Server) handleFirewall(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
+	if err := localOnly(r); err != nil {
+		writeErr(w, http.StatusForbidden, errors.New("Magnetar can only be registered on the computer running it"))
+		return
+	}
 	if s.register == nil {
 		writeErr(w, http.StatusNotImplemented, errors.New("not supported on this system"))
 		return
@@ -1065,6 +1101,10 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUpdateStatus(w http.ResponseWriter, r *http.Request) {
+	if err := localOnly(r); err != nil {
+		writeErr(w, http.StatusForbidden, errors.New("updates can only be managed on the computer running Magnetar"))
+		return
+	}
 	if s.updater == nil {
 		writeErr(w, http.StatusNotImplemented, errors.New("updates are not available in this build"))
 		return
@@ -1073,6 +1113,10 @@ func (s *Server) handleUpdateStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
+	if err := localOnly(r); err != nil {
+		writeErr(w, http.StatusForbidden, errors.New("updates can only be managed on the computer running Magnetar"))
+		return
+	}
 	if s.updater == nil {
 		writeErr(w, http.StatusNotImplemented, errors.New("updates are not available in this build"))
 		return
@@ -1090,6 +1134,10 @@ func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 // handleUpdatePause pauses update offers for some days (0 resumes them,
 // -1 pauses until they are resumed by hand).
 func (s *Server) handleUpdatePause(w http.ResponseWriter, r *http.Request) {
+	if err := localOnly(r); err != nil {
+		writeErr(w, http.StatusForbidden, errors.New("updates can only be managed on the computer running Magnetar"))
+		return
+	}
 	var req struct {
 		Days int `json:"days"`
 	}
@@ -1123,6 +1171,10 @@ func (s *Server) handleUpdatePause(w http.ResponseWriter, r *http.Request) {
 // handleUpdateInstall starts the download in the background; progress and
 // errors are reported through the status in live snapshots.
 func (s *Server) handleUpdateInstall(w http.ResponseWriter, r *http.Request) {
+	if err := localOnly(r); err != nil {
+		writeErr(w, http.StatusForbidden, errors.New("updates can only be managed on the computer running Magnetar"))
+		return
+	}
 	if s.updater == nil {
 		writeErr(w, http.StatusNotImplemented, errors.New("updates are not available in this build"))
 		return

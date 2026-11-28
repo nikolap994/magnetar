@@ -79,7 +79,7 @@ func TestStorePersistsWithPrivatePerms(t *testing.T) {
 }
 
 func TestAltSchedule(t *testing.T) {
-	s := Defaults() // 09:00–17:00, Monday–Friday
+	s := Defaults() // 09:00-17:00, Monday-Friday
 	s.AltScheduleEnabled = true
 	at := func(day time.Weekday, hh, mm int) time.Time {
 		// 2026-11-22 is a Sunday.
