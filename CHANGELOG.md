@@ -5,6 +5,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.6] - 2026-11-28
+
+### Changed
+- Added a Contributor Covenant code of conduct and tidied the wording of two local-only API error messages.
+
 ## [0.8.5] - 2026-11-28
 
 ### Added
