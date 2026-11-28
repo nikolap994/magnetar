@@ -9,6 +9,9 @@
 /data/
 *.log
 
+# Local maintainer notes (never commit)
+/SIGNING-LOCAL.md
+
 # Editors / OS
 .idea/
 .vscode/
