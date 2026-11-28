@@ -137,6 +137,7 @@ code { font-family: var(--mono); font-size: .92em; background: var(--panel-2); p
 .alt-row .rate-input input, .alt-row .rate-input select { padding: 5px 7px; font-size: 12px; }
 .alt-toggle { all: unset; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: var(--radius-s); color: var(--muted); font-size: 12.5px; border: 1px solid var(--line); }
 .alt-toggle:hover { color: var(--text); background: var(--panel); }
+.alt-toggle span { white-space: nowrap; }
 .alt-toggle i { margin-left: auto; width: 28px; height: 16px; border-radius: 16px; background: var(--line-2); position: relative; transition: .18s; }
 .alt-toggle i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; transition: .18s; }
 .alt-toggle.on { color: var(--amber); border-color: rgba(245, 158, 11, .4); background: rgba(245, 158, 11, .08); }
