@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use Magnetar, please cite it using the metadata below."
+title: Magnetar
+abstract: "A fast, secure, open-source BitTorrent client with a modern interface for Windows, macOS, Linux and Docker."
+type: software
+authors:
+  - family-names: Pavlović
+    given-names: Nikola
+repository-code: "https://github.com/nikolap994/magnetar"
+url: "https://nikolap994.github.io/magnetar/"
+license: MIT
+version: 0.8.6
+date-released: "2026-11-28"
+keywords:
+  - bittorrent
+  - torrent-client
+  - golang
+  - p2p
+  - self-hosted
