@@ -5,6 +5,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.7] - 2026-11-28
+
+### Fixed
+- Torrents whose file or folder names contain `..` (for example the album `...And Justice for All`) now download correctly instead of silently skipping those files.
+
 ## [0.8.6] - 2026-11-28
 
 ### Changed
