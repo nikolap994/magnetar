@@ -828,7 +828,7 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleShutdown(w http.ResponseWriter, r *http.Request) {
 	if err := localOnly(r); err != nil {
-		writeErr(w, http.StatusForbidden, errors.New("Magnetar can only be quit on the computer running it"))
+		writeErr(w, http.StatusForbidden, errors.New("quitting Magnetar is only allowed on the computer running it"))
 		return
 	}
 	if s.shutdown == nil {
@@ -1086,7 +1086,7 @@ func (s *Server) handleFirewall(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	if err := localOnly(r); err != nil {
-		writeErr(w, http.StatusForbidden, errors.New("Magnetar can only be registered on the computer running it"))
+		writeErr(w, http.StatusForbidden, errors.New("registering Magnetar is only allowed on the computer running it"))
 		return
 	}
 	if s.register == nil {
