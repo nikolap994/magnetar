@@ -860,7 +860,9 @@ func openLog(path string, maxSize int64) (*logFile, error) {
 // rotate starts a new log. Reopening with O_TRUNC works everywhere; Truncate
 // does not on Windows, where an O_APPEND file may only be appended to.
 func (l *logFile) rotate() {
-	l.f.Close()
+	if err := l.f.Close(); err != nil {
+		fmt.Fprintln(os.Stderr, "magnetar: close log:", err)
+	}
 	_ = os.Rename(l.path, l.path+".1") // keep the previous log for bug reports when possible
 	if f, err := os.OpenFile(l.path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC|os.O_APPEND, 0o600); err == nil {
 		l.f, l.size = f, 0

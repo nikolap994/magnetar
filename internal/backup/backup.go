@@ -109,7 +109,9 @@ func Stage(data []byte, dataDir string) (version string, torrents int, err error
 	var total int64
 	for _, f := range zr.File {
 		name := path.Clean(f.Name)
-		if !allowed(name) {
+		// Only the files a backup holds; allowed already rules out any path that
+		// climbs out of the folder, the ".." test states it where the path is used.
+		if strings.Contains(name, "..") || !allowed(name) {
 			continue // ignore anything else
 		}
 		if f.UncompressedSize64 > maxFile {
