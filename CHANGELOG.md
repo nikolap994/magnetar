@@ -5,6 +5,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-11-29
+
+### Fixed
+- Long dialogs now scroll within the visible window instead of extending off-screen.
+
 ## [0.9.0] - 2026-11-29
 
 ### Security
