@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-29
+
 ### Security
 - The command run after a download no longer hands a torrent's name to a Windows batch file when the name contains characters `cmd.exe` would run as commands; scripts can read the same values from `MAGNETAR_TORRENT_*` environment variables.
 - Open refuses programs disguised with trailing dots or spaces or an NTFS stream name, and more file types that run code (`.msc`, `.xll`, macro-enabled Office files and others). Show in folder refuses file names that could pass extra arguments to Explorer.
