@@ -179,6 +179,35 @@ func TestRatio(t *testing.T) {
 	}
 }
 
+func TestSelectedFileTotals(t *testing.T) {
+	files := []FileView{
+		{Size: 100, Completed: 80, Priority: PriorityNormal},
+		{Size: 200, Completed: 200, Priority: PrioritySkip},
+		{Size: 300, Completed: 150, Priority: PriorityHigh},
+	}
+	size, completed := selectedFileTotals(files)
+	if size != 400 || completed != 230 {
+		t.Fatalf("selected totals = %d / %d, want 400 / 230", completed, size)
+	}
+}
+
+func TestSelectedMetainfoSize(t *testing.T) {
+	info := metainfo.Info{
+		Name:        "pack",
+		PieceLength: 16 << 10,
+		Files: []metainfo.FileInfo{
+			{Path: []string{"wanted.bin"}, Length: 100},
+			{Path: []string{"skipped.bin"}, Length: 200},
+		},
+	}
+	if got := selectedMetainfoSize(&info, map[int]int{1: PrioritySkip}); got != 100 {
+		t.Fatalf("selected size = %d, want 100", got)
+	}
+	if got := selectedMetainfoSize(&info, nil); got != 300 {
+		t.Fatalf("default selected size = %d, want 300", got)
+	}
+}
+
 func TestSharesData(t *testing.T) {
 	e := &Engine{dataDir: t.TempDir(), torrents: map[string]*managed{
 		"a": {rec: &record{InfoHash: "a", Name: "Sintel", SavePath: "/dl"}},

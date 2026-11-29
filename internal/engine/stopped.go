@@ -83,6 +83,25 @@ func (e *Engine) stoppedDetailLocked(m *managed, d *Detail) {
 	}
 }
 
+func (e *Engine) stoppedSelectedTotals(m *managed, info *metainfo.Info) (size, completed int64) {
+	have := make([]bool, info.NumPieces())
+	for i := range have {
+		c, err := e.completion.Get(metainfo.PieceKey{InfoHash: m.hash, Index: i})
+		if err == nil && c.Ok && c.Complete {
+			have[i] = true
+		}
+	}
+	var off int64
+	for i, f := range info.UpvertedFiles() {
+		if p, ok := m.rec.FilePriorities[i]; !ok || p != PrioritySkip {
+			size += f.Length
+			completed += completedIn(info, have, off, f.Length)
+		}
+		off += f.Length
+	}
+	return size, completed
+}
+
 // completedIn counts the verified bytes of the range [off, off+n).
 func completedIn(info *metainfo.Info, have []bool, off, n int64) int64 {
 	if n <= 0 || info.PieceLength <= 0 {

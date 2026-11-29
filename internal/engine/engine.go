@@ -193,10 +193,14 @@ func New(s config.Settings, dataDir string, logger *slog.Logger) (*Engine, error
 	for _, r := range recs {
 		h := metainfo.NewHashFromHex(r.InfoHash)
 		m := &managed{hash: h, rec: r, baseDown: r.Downloaded, baseUp: r.Uploaded}
-		if r.Size == 0 {
+		if r.Size == 0 || hasSkippedFile(r.FilePriorities) {
 			if mi, err := metainfo.LoadFromFile(e.metainfoPath(r.InfoHash)); err == nil {
 				if info, err := mi.UnmarshalInfo(); err == nil {
-					r.Size = info.TotalLength()
+					if hasSkippedFile(r.FilePriorities) {
+						r.Size, r.Completed = e.stoppedSelectedTotals(m, &info)
+					} else {
+						r.Size = info.TotalLength()
+					}
 				}
 			}
 		}
@@ -573,6 +577,13 @@ func (e *Engine) Add(opts AddOptions) (string, error) {
 			rec.FilePriorities[i] = p
 		}
 	}
+	if mi != nil {
+		info, err := mi.UnmarshalInfo()
+		if err != nil {
+			return "", fmt.Errorf("invalid torrent info: %w", err)
+		}
+		rec.Size = selectedMetainfoSize(&info, rec.FilePriorities)
+	}
 	m := &managed{hash: spec.InfoHash, rec: rec, checkExisting: true,
 		baseDown: max(opts.Downloaded, 0), baseUp: max(opts.Uploaded, 0)}
 	e.torrents[hash] = m
@@ -669,8 +680,8 @@ func (e *Engine) awaitInfo(m *managed, t *torrent.Torrent) {
 		return // paused or removed meanwhile
 	}
 	m.rec.Name = t.Name()
-	m.rec.Size = t.Length()
 	e.applyFilePrioritiesLocked(m)
+	m.rec.Size, m.rec.Completed = selectedFileTotals(liveFileViews(t, m.rec.FilePriorities))
 	e.dirty = true
 	check := m.checkExisting && hasExistingData(m.rec.SavePath, t.Info())
 	m.checkExisting = false
@@ -764,8 +775,7 @@ func (e *Engine) stopLocked(m *managed) {
 	m.baseDown, m.baseUp = m.totals()
 	t := m.t
 	if t.Info() != nil {
-		m.rec.Size = t.Length()
-		m.rec.Completed = t.BytesCompleted()
+		m.rec.Size, m.rec.Completed = selectedFileTotals(liveFileViews(t, m.rec.FilePriorities))
 	}
 	m.t = nil
 	m.downRate, m.upRate = 0, 0
@@ -1050,8 +1060,43 @@ func (e *Engine) SetFilePriority(hash string, indices []int, prio int) error {
 		}
 	}
 	e.applyFilePrioritiesLocked(m)
+	if m.t == nil {
+		if info := e.infoLocked(m); info != nil {
+			m.rec.Size, m.rec.Completed = e.stoppedSelectedTotals(m, info)
+		}
+	}
+	if m.rec.CompletedAt != nil {
+		var size, completed int64
+		if m.t != nil && m.t.Info() != nil {
+			size, completed = selectedFileTotals(liveFileViews(m.t, m.rec.FilePriorities))
+		} else if info := e.infoLocked(m); info != nil {
+			size, completed = e.stoppedSelectedTotals(m, info)
+		}
+		if completed < size {
+			m.rec.CompletedAt = nil
+		}
+	}
 	e.dirty = true
 	return nil
+}
+
+func selectedMetainfoSize(info *metainfo.Info, priorities map[int]int) int64 {
+	var size int64
+	for i, f := range info.UpvertedFiles() {
+		if p, ok := priorities[i]; !ok || p != PrioritySkip {
+			size += f.Length
+		}
+	}
+	return size
+}
+
+func hasSkippedFile(priorities map[int]int) bool {
+	for _, p := range priorities {
+		if p == PrioritySkip {
+			return true
+		}
+	}
+	return false
 }
 
 // AddTrackers adds tracker URLs to a torrent.

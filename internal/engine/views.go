@@ -81,10 +81,11 @@ func (e *Engine) summaryLocked(m *managed) Summary {
 	}
 	s.Downloaded, s.Uploaded = m.totals()
 	t := m.t
+	knownSize := false
 	if t != nil {
 		if t.Info() != nil {
-			s.Size = t.Length()
-			s.Completed = t.BytesCompleted()
+			s.Size, s.Completed = selectedFileTotals(liveFileViews(t, m.rec.FilePriorities))
+			knownSize = true
 		}
 		if h, ok := t.Health(); ok {
 			s.Availability, s.Unavailable = math.Round(h.Copies*100)/100, h.Missing
@@ -104,6 +105,8 @@ func (e *Engine) summaryLocked(m *managed) Summary {
 	}
 	if s.Size > 0 {
 		s.Progress = float64(s.Completed) / float64(s.Size)
+	} else if knownSize {
+		s.Progress = 1
 	}
 	s.Ratio = FormatRatio(ratio(s.Downloaded, s.Uploaded, s.Size))
 
@@ -137,6 +140,30 @@ func (e *Engine) summaryLocked(m *managed) Summary {
 		s.ETA = (s.Size - s.Completed) / s.DownRate
 	}
 	return s
+}
+
+func liveFileViews(t *torrent.Torrent, priorities map[int]int) []FileView {
+	files := t.Files()
+	out := make([]FileView, 0, len(files))
+	for i, f := range files {
+		priority, ok := priorities[i]
+		if !ok {
+			priority = PriorityNormal
+		}
+		out = append(out, FileView{Size: f.Length(), Completed: f.BytesCompleted(), Priority: priority})
+	}
+	return out
+}
+
+func selectedFileTotals(files []FileView) (size, completed int64) {
+	for _, f := range files {
+		if f.Priority == PrioritySkip {
+			continue
+		}
+		size += f.Size
+		completed += f.Completed
+	}
+	return size, completed
 }
 
 // List returns all torrents in insertion order.
