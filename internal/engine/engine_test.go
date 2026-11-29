@@ -1,12 +1,14 @@
 package engine
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/anacrolix/torrent/bencode"
 	"github.com/anacrolix/torrent/metainfo"
 	"github.com/nikolap994/magnetar/internal/config"
 	"golang.org/x/time/rate"
@@ -50,6 +52,107 @@ func TestDeleteTorrentDataSingleAndMulti(t *testing.T) {
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatal("torrent dir not deleted")
+	}
+}
+
+func TestDeleteTorrentDataKeepsOtherFiles(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "Show S01")
+	os.MkdirAll(filepath.Join(dir, "extras"), 0o755)
+	write := func(rel ...string) { os.WriteFile(filepath.Join(append([]string{dir}, rel...)...), []byte("x"), 0o600) }
+	write("e01.mkv")
+	write("extras", "making-of.mkv.part") // unfinished torrent file
+	write("e01.en.srt")                   // the user's own subtitle
+	write("extras", "notes.txt")          // the user's own note
+	info := &metainfo.Info{Name: "Show S01", Files: []metainfo.FileInfo{
+		{Path: []string{"e01.mkv"}, Length: 1}, {Path: []string{"extras", "making-of.mkv"}, Length: 1},
+	}}
+	if err := deleteTorrentData(base, info); err != nil {
+		t.Fatal(err)
+	}
+	for _, gone := range []string{"e01.mkv", filepath.Join("extras", "making-of.mkv.part")} {
+		if _, err := os.Stat(filepath.Join(dir, gone)); !os.IsNotExist(err) {
+			t.Errorf("torrent file %s was kept", gone)
+		}
+	}
+	for _, kept := range []string{"e01.en.srt", filepath.Join("extras", "notes.txt")} {
+		if _, err := os.Stat(filepath.Join(dir, kept)); err != nil {
+			t.Errorf("the user's file %s was deleted", kept)
+		}
+	}
+
+	// Only torrent files: the emptied folders go too.
+	os.Remove(filepath.Join(dir, "e01.en.srt"))
+	os.Remove(filepath.Join(dir, "extras", "notes.txt"))
+	write("e01.mkv")
+	if err := deleteTorrentData(base, info); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatal("empty torrent folder was kept")
+	}
+}
+
+func TestRemoveFinishesPastUnknownHash(t *testing.T) {
+	e := offlineEngine(t, config.Defaults())
+	save := t.TempDir()
+	var hashes []string
+	for _, name := range []string{"a.bin", "b.bin"} {
+		p := filepath.Join(save, name)
+		os.WriteFile(p, bytes.Repeat([]byte(name[:1]), 1<<14), 0o600)
+		info := metainfo.Info{PieceLength: 1 << 14}
+		if err := info.BuildFromFilePath(p); err != nil {
+			t.Fatal(err)
+		}
+		ib, _ := bencode.Marshal(info)
+		var buf bytes.Buffer
+		(&metainfo.MetaInfo{InfoBytes: ib}).Write(&buf)
+		h, err := e.Add(AddOptions{TorrentFile: buf.Bytes(), SavePath: save, Paused: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		hashes = append(hashes, h)
+	}
+	unknown := strings.Repeat("0", 40)
+	if err := e.Remove(true, hashes[0], unknown, hashes[1]); err == nil {
+		t.Fatal("the unknown hash should be reported")
+	}
+	if l := e.List(); len(l) != 0 {
+		t.Fatalf("torrents left in the list: %+v", l)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for _, name := range []string{"a.bin", "b.bin"} {
+		for {
+			if _, err := os.Stat(filepath.Join(save, name)); os.IsNotExist(err) {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s was not deleted", name)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+}
+
+// An unreadable session must survive: the first save would otherwise replace
+// it with an empty list.
+func TestUnreadableSessionIsKept(t *testing.T) {
+	data := t.TempDir()
+	os.WriteFile(filepath.Join(data, "session.json"), []byte(`{"version":1,"torrents":[{"infoHash`), 0o600)
+	s := config.Defaults()
+	s.DownloadDir, s.ListenPort = t.TempDir(), 0
+	s.EnableDHT, s.EnableLSD, s.EnableUPnP, s.EnableUTP = false, false, false, false
+	e, err := New(s, data, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Close() // saves an (empty) session
+	kept, _ := filepath.Glob(filepath.Join(data, "session.json.bad-*"))
+	if len(kept) != 1 {
+		t.Fatalf("unreadable session not kept: %v", kept)
+	}
+	if b, _ := os.ReadFile(kept[0]); !bytes.Contains(b, []byte("infoHash")) {
+		t.Fatalf("kept file lost its content: %q", b)
 	}
 }
 
@@ -188,12 +291,16 @@ func TestLogSafe(t *testing.T) {
 }
 
 func TestIsExecutable(t *testing.T) {
-	for _, n := range []string{"setup.EXE", "run.bat", "x.ps1", "a.sh", "page.html", "img.svg", "x.lnk", "t.msi.part"} {
+	for _, n := range []string{"setup.EXE", "run.bat", "x.ps1", "a.sh", "page.html", "img.svg", "x.lnk", "t.msi.part",
+		// Windows writes these as an .exe / runs them: trailing dots and spaces, NTFS streams.
+		"evil.exe.", "evil.exe ", "evil.exe. .", "evil.exe.part", "evil.exe:payload", `C:\dl\T\evil.exe..`,
+		"snap.msc", "addin.xll", "report.docm", "go.appref-ms"} {
 		if !IsExecutable(n) {
 			t.Errorf("%s should be treated as executable", n)
 		}
 	}
-	for _, n := range []string{"movie.mkv", "song.flac", "readme.txt", "photo.jpg", "archive.zip"} {
+	for _, n := range []string{"movie.mkv", "song.flac", "readme.txt", "photo.jpg", "archive.zip",
+		"Movie: The Sequel.mkv", "Book Vol. 2.pdf", `C:\dl\some.folder\movie.mp4`} {
 		if IsExecutable(n) {
 			t.Errorf("%s should be openable", n)
 		}

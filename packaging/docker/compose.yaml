@@ -7,7 +7,7 @@ services:
     # Run as your own user so downloads belong to you (see `id -u` and `id -g`).
     user: "1000:1000"
     environment:
-      MAGNETAR_PASSWORD: "change-me-please"   # used once, when no password is set yet
+      MAGNETAR_PASSWORD: "change-me-please"   # required: put your own (this example is refused); used once, when no password is set yet
     # To play downloads on TVs (Settings → Web interface → Play on your TV), TVs must
     # find Magnetar on the network, which needs the host's network: replace "ports:"
     # below with

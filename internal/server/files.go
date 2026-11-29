@@ -121,6 +121,13 @@ func localOnly(r *http.Request) error {
 	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
 		return errors.New("files can only be opened on the computer running Magnetar")
 	}
+	// A reverse proxy on this computer connects from loopback too, on behalf of
+	// any device; it adds these headers, which the desktop window never sends.
+	for _, h := range []string{"X-Forwarded-For", "X-Real-Ip", "Forwarded", "X-Forwarded-Host"} {
+		if r.Header.Get(h) != "" {
+			return errors.New("this can only be done on the computer running Magnetar, not through a proxy")
+		}
+	}
 	return nil
 }
 

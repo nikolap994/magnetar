@@ -5,6 +5,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+- The command run after a download no longer hands a torrent's name to a Windows batch file when the name contains characters `cmd.exe` would run as commands; scripts can read the same values from `MAGNETAR_TORRENT_*` environment variables.
+- Open refuses programs disguised with trailing dots or spaces or an NTFS stream name, and more file types that run code (`.msc`, `.xll`, macro-enabled Office files and others). Show in folder refuses file names that could pass extra arguments to Explorer.
+- The media server for TVs answers only this computer and devices on its own networks, never streams files you skipped, and ignores malformed requests instead of failing on them.
+- Changing the web password signs out every other session. Settings meant for this computer cannot be changed through a reverse proxy running on it.
+- Private-tracker passkeys, indexer API keys and notification tokens no longer appear in the log or reach other sites through redirects.
+- The example passwords from the documentation are refused. Links from search results, and devices found while casting, are followed only to safe addresses.
+
+### Fixed
+- Search indexer API keys are no longer erased whenever any setting is saved.
+- Deleting a torrent's files no longer deletes other files you keep in its folder.
+- Removing several torrents finishes even when one of them is already gone.
+- Torrents found already complete on disk (imported or added again) no longer run your command, notify or move as if just downloaded.
+- Moving downloads to another drive works on non-English Windows.
+- The Allow through firewall button appears again when Windows blocks incoming connections.
+- The log stays small while Magnetar runs, and a read-only watch folder no longer fills it.
+- An unreadable session file is kept for recovery instead of being replaced with an empty list.
+- Update installers no longer pile up in the temporary folder, and the Linux user service starts on servers without a Downloads folder.
+
 ## [0.8.7] - 2026-11-28
 
 ### Fixed

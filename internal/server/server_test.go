@@ -220,7 +220,7 @@ func TestSessionReportsDesktopCapabilitiesPerClient(t *testing.T) {
 
 func TestDesktopControlsAreBlockedFromRemoteClients(t *testing.T) {
 	s, keys := newTestServer(t)
-	cookie := &http.Cookie{Name: sessionCookie, Value: keys.NewSession()}
+	cookie := &http.Cookie{Name: sessionCookie, Value: keys.NewSession("")}
 	for _, endpoint := range []struct{ method, path string }{
 		{"POST", "/api/shutdown"},
 		{"POST", "/api/system/register"},
@@ -245,7 +245,7 @@ func TestRemoteClientsCannotChangeDesktopSettings(t *testing.T) {
 	req.RemoteAddr = "192.168.1.20:5000"
 	req.Header.Set(csrfHeader, "1")
 	req.Header.Set("Content-Type", "application/json")
-	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: keys.NewSession()})
+	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: keys.NewSession("")})
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {
@@ -259,19 +259,55 @@ func TestCommandOnlyFromThisComputer(t *testing.T) {
 	tok := keys.NewLaunchToken()
 	rec := do(s, "GET", "/auth/launch?token="+tok, nil)
 	cookie := rec.Result().Cookies()[0]
-	put := func(remote string) int {
+	put := func(remote, proxyHeader string) int {
 		req := httptest.NewRequest("PUT", "/api/settings", strings.NewReader(`{"onCompleteCommand":"calc"}`))
 		req.Host = "127.0.0.1:8899"
 		req.RemoteAddr = remote
 		req.Header.Set("X-Magnetar-Request", "1")
 		req.Header.Set("Content-Type", "application/json")
+		if proxyHeader != "" {
+			req.Header.Set(proxyHeader, "203.0.113.7")
+		}
 		req.AddCookie(cookie)
 		w := httptest.NewRecorder()
 		s.Handler().ServeHTTP(w, req)
 		return w.Code
 	}
-	if code := put("192.168.1.20:5000"); code != http.StatusForbidden {
+	if code := put("192.168.1.20:5000", ""); code != http.StatusForbidden {
 		t.Fatalf("from the network: %d, want 403", code)
+	}
+	// A reverse proxy on this computer connects from loopback for any device.
+	for _, h := range []string{"X-Forwarded-For", "X-Real-IP", "Forwarded"} {
+		if code := put("127.0.0.1:5000", h); code != http.StatusForbidden {
+			t.Errorf("through a proxy (%s): %d, want 403", h, code)
+		}
+	}
+}
+
+// Changing the password signs every other session out and keeps the one that
+// changed it signed in.
+func TestPasswordChangeSignsOtherSessionsOut(t *testing.T) {
+	s, keys := newTestServer(t)
+	old := &http.Cookie{Name: sessionCookie, Value: keys.NewSession("")}
+	req := httptest.NewRequest("POST", "/api/password", strings.NewReader(`{"new":"correct horse battery"}`))
+	req.Host = "127.0.0.1:8899"
+	req.Header.Set(csrfHeader, "1")
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(old)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || len(rec.Result().Cookies()) == 0 {
+		t.Fatalf("change password: %d %s", rec.Code, rec.Body.String())
+	}
+	fresh := rec.Result().Cookies()[0]
+	signedIn := func(c *http.Cookie) bool {
+		return strings.Contains(do(s, "GET", "/api/session", func(r *http.Request) { r.AddCookie(c) }).Body.String(), `"authenticated":true`)
+	}
+	if signedIn(old) {
+		t.Fatal("a session from before the change still works")
+	}
+	if !signedIn(fresh) {
+		t.Fatal("the session that changed the password was signed out")
 	}
 }
 

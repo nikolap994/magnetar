@@ -220,6 +220,12 @@ func run() error {
 		}
 		return fmt.Errorf("listen on %s: %w", webAddr, err)
 	}
+	go update.CleanupDownloads()
+	go func(s config.Settings) { // Argon2 is slow on purpose: keep it off the start
+		if examplePasswordInUse(s) {
+			logger.Warn("the web password is still the example from the documentation and the interface is reachable from the network; change it in Settings or with 'magnetar passwd'")
+		}
+	}(settings)
 
 	var tlsLn net.Listener
 	var httpsPort int
@@ -812,26 +818,75 @@ func setupLogging(dataDir string, verbose bool) (*slog.Logger, func()) {
 	}
 	var w io.Writer = os.Stderr
 	closer := func() {}
-	if f, err := os.OpenFile(filepath.Join(dataDir, "magnetar.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
-		if fi, err := f.Stat(); err == nil && fi.Size() > 10<<20 {
-			_ = f.Truncate(0)
-		}
+	if f, err := openLog(filepath.Join(dataDir, "magnetar.log"), 10<<20); err == nil {
 		if hasConsole() {
 			w = io.MultiWriter(os.Stderr, f)
 		} else {
 			w = f
 		}
-		closer = func() {
-			if err := f.Sync(); err != nil {
-				fmt.Fprintln(os.Stderr, "magnetar: flush log:", err)
-			}
-			if err := f.Close(); err != nil {
-				fmt.Fprintln(os.Stderr, "magnetar: close log:", err)
-			}
-		}
+		closer = f.close
 	}
 	h := slog.NewTextHandler(w, &slog.HandlerOptions{Level: level})
 	return slog.New(&levelFilter{Handler: h, min: level}), closer
+}
+
+// logFile is the log, kept below max while Magnetar runs (a server can run for
+// months; a noisy tracker must not fill its disk): past max the log moves to
+// magnetar.log.1 and a new one starts, so at most twice max is kept.
+type logFile struct {
+	mu   sync.Mutex
+	path string
+	max  int64
+	f    *os.File
+	size int64
+}
+
+func openLog(path string, maxSize int64) (*logFile, error) {
+	l := &logFile{path: path, max: maxSize}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	l.f = f
+	if fi, err := f.Stat(); err == nil {
+		l.size = fi.Size()
+	}
+	if l.size > maxSize {
+		l.rotate()
+	}
+	return l, nil
+}
+
+// rotate starts a new log. Reopening with O_TRUNC works everywhere; Truncate
+// does not on Windows, where an O_APPEND file may only be appended to.
+func (l *logFile) rotate() {
+	l.f.Close()
+	_ = os.Rename(l.path, l.path+".1") // keep the previous log for bug reports when possible
+	if f, err := os.OpenFile(l.path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC|os.O_APPEND, 0o600); err == nil {
+		l.f, l.size = f, 0
+	}
+}
+
+func (l *logFile) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.size+int64(len(p)) > l.max {
+		l.rotate()
+	}
+	n, err := l.f.Write(p)
+	l.size += int64(n)
+	return n, err
+}
+
+func (l *logFile) close() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err := l.f.Sync(); err != nil {
+		fmt.Fprintln(os.Stderr, "magnetar: flush log:", err)
+	}
+	if err := l.f.Close(); err != nil {
+		fmt.Fprintln(os.Stderr, "magnetar: close log:", err)
+	}
 }
 
 // levelFilter quiets the BitTorrent library's info chatter unless verbose.

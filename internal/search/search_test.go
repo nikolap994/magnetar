@@ -19,6 +19,21 @@ const torznab = `<?xml version="1.0" encoding="UTF-8"?>
 <torznab:attr name="magneturl" value="magnet:?xt=urn:btih:0000000000000000000000000000000000000002"/></item>
 </channel></rss>`
 
+// The details page becomes a link in the UI: only an http(s) one is kept.
+func TestParseKeepsOnlyWebPages(t *testing.T) {
+	feed := `<rss><channel>
+<item><title>A</title><link>magnet:?xt=urn:btih:` + fmt.Sprint(1234567890) + `</link><comments>javascript:alert(1)</comments></item>
+<item><title>B</title><link>magnet:?xt=urn:btih:abc</link><comments> https://indexer.example/details/2 </comments></item>
+</channel></rss>`
+	res, err := Parse([]byte(feed), "ix")
+	if err != nil || len(res) != 2 {
+		t.Fatalf("%v %+v", err, res)
+	}
+	if res[0].Page != "" || res[1].Page != "https://indexer.example/details/2" {
+		t.Fatalf("pages: %q %q", res[0].Page, res[1].Page)
+	}
+}
+
 func TestSearchAndFetch(t *testing.T) {
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

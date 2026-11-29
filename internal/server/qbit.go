@@ -39,7 +39,7 @@ func (s *Server) handleQbit(w http.ResponseWriter, r *http.Request) {
 		s.qbitLogin(w, r, st)
 		return
 	}
-	if c, err := r.Cookie(qbitCookie); err != nil || !s.keys.ValidSession(c.Value) {
+	if c, err := r.Cookie(qbitCookie); err != nil || !s.keys.ValidSession(c.Value, st.PasswordHash) {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
@@ -122,7 +122,7 @@ func (s *Server) qbitLogin(w http.ResponseWriter, r *http.Request, st config.Set
 	}
 	s.limiter.Reset(ip)
 	//nolint:gosec // Secure is set over HTTPS; plain-HTTP local access cannot use it
-	http.SetCookie(w, &http.Cookie{Name: qbitCookie, Value: s.keys.NewSession(), Path: "/", HttpOnly: true,
+	http.SetCookie(w, &http.Cookie{Name: qbitCookie, Value: s.keys.NewSession(st.PasswordHash), Path: "/", HttpOnly: true,
 		SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil})
 	qbitOK(w)
 }

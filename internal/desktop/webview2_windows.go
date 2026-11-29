@@ -136,23 +136,24 @@ func RunWebView2Window(target, profileDir, size string) error {
     if (url.origin === location.origin) return;
     window.magnetarOpenExternal(url.href).catch((error) => console.error("Magnetar could not open link:", error));
   };
+  // Links leave the app only as http(s), in the browser. Any other scheme
+  // (file:, ms-msdt:, search-ms:, ...) can start a program, and some links come
+  // from indexers and feeds, so those are never followed.
   document.addEventListener("click", (event) => {
     if (event.defaultPrevented || event.button !== 0) return;
     const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
     if (!anchor || anchor.hasAttribute("download")) return;
     const url = new URL(anchor.href, location.href);
-    if (url.origin === location.origin || (url.protocol !== "http:" && url.protocol !== "https:")) return;
+    if (url.origin === location.origin) return;
     event.preventDefault();
     openExternal(url.href);
   }, true);
   const nativeOpen = window.open.bind(window);
   window.open = (raw, target, features) => {
     const url = new URL(raw, location.href);
-    if (url.origin !== location.origin && (url.protocol === "http:" || url.protocol === "https:")) {
-      openExternal(url.href);
-      return null;
-    }
-    return nativeOpen(raw, target, features);
+    if (url.origin === location.origin) return nativeOpen(raw, target, features);
+    openExternal(url.href);
+    return null;
   };
   // No page zoom, so the window behaves like a native app, not a browser tab.
   window.addEventListener("wheel", (event) => { if (event.ctrlKey) event.preventDefault(); }, { passive: false });

@@ -2,12 +2,36 @@ package engine
 
 import (
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/anacrolix/torrent"
 
 	"github.com/nikolap994/magnetar/internal/config"
 )
+
+func TestPrivateLANContainsOnlyMatchingPrivateSubnets(t *testing.T) {
+	_, lan, err := net.ParseCIDR("192.168.10.0/24")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		ip   string
+		want bool
+	}{
+		{"192.168.10.22", true},
+		{"192.168.11.22", false},
+		{"203.0.113.22", false},
+	} {
+		if got := privateLANContains(net.ParseIP(tt.ip), []*net.IPNet{lan}); got != tt.want {
+			t.Errorf("privateLANContains(%q) = %v, want %v", tt.ip, got, tt.want)
+		}
+	}
+	if PrivateLANClient("203.0.113.22:4000") || PrivateLANClient("garbage") {
+		t.Error("a public or malformed address passed as LAN")
+	}
+}
 
 func TestBindIPKillSwitch(t *testing.T) {
 	s := config.Defaults()
@@ -57,6 +81,26 @@ func TestHTTPClientRefusesLinkLocal(t *testing.T) {
 		if err := refuseSpecialAddrs("tcp", addr, nil); err != nil {
 			t.Errorf("%s refused: %v", addr, err)
 		}
+	}
+}
+
+// A redirect must not hand the next site the previous address (with its
+// passkey or API key) as the Referer.
+func TestHTTPClientSendsNoReferer(t *testing.T) {
+	var got string
+	next := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { got = r.Header.Get("Referer") }))
+	defer next.Close()
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, next.URL+"/file.torrent", http.StatusFound)
+	}))
+	defer first.Close()
+	resp, err := (&Engine{}).HTTPClient().Get(first.URL + "/rss?passkey=SECRET")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if got != "" {
+		t.Fatalf("Referer sent: %q", got)
 	}
 }
 

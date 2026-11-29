@@ -71,11 +71,13 @@ func Discover(ctx context.Context) ([]Renderer, error) {
 				_ = conn.SetReadDeadline(deadline)
 				buf := make([]byte, 2048)
 				for {
-					n, _, err := conn.ReadFromUDP(buf)
+					n, from, err := conn.ReadFromUDP(buf)
 					if err != nil {
 						return
 					}
-					if loc := headerValue(string(buf[:n]), "LOCATION"); loc != "" {
+					// Anything on the network can answer a search, and its LOCATION is
+					// fetched next: only follow one that points at the answering device.
+					if loc := headerValue(string(buf[:n]), "LOCATION"); loc != "" && atHost(loc, from.IP) {
 						mu.Lock()
 						if !seenLoc[loc] {
 							seenLoc[loc] = true
@@ -141,8 +143,11 @@ func describe(ctx context.Context, client *http.Client, loc string) (Renderer, e
 	name, udn, control := findAVTransport(root.Device)
 	r := Renderer{Name: strings.TrimSpace(name), UDN: udn}
 	if control != "" {
+		// The TV is told to play by a POST to this address: keep it on the device.
 		if cu, err := url.Parse(control); err == nil {
-			r.controlURL = base.ResolveReference(cu).String()
+			if abs := base.ResolveReference(cu); abs.Hostname() == base.Hostname() {
+				r.controlURL = abs.String()
+			}
 		}
 	}
 	if host, _, err := net.SplitHostPort(base.Host); err == nil {
@@ -171,6 +176,16 @@ func findAVTransport(d xmlDevice) (name, udn, control string) {
 		}
 	}
 	return "", d.UDN, ""
+}
+
+// atHost reports whether loc is an http(s) address on the device at ip.
+func atHost(loc string, ip net.IP) bool {
+	u, err := url.Parse(loc)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return false
+	}
+	h := net.ParseIP(u.Hostname())
+	return h != nil && h.Equal(ip)
 }
 
 func headerValue(resp, name string) string {

@@ -308,7 +308,7 @@ func (s *Server) originAllowed(origin, host string) bool {
 
 func (s *Server) isAuthed(r *http.Request) bool {
 	c, err := r.Cookie(sessionCookie)
-	return err == nil && s.keys.ValidSession(c.Value)
+	return err == nil && s.keys.ValidSession(c.Value, s.store.Get().PasswordHash)
 }
 
 func (s *Server) authed(h http.HandlerFunc) http.Handler {
@@ -341,7 +341,7 @@ func (s *Server) setSession(w http.ResponseWriter, r *http.Request) {
 	//nolint:gosec // Secure is set over HTTPS; plain-HTTP local access cannot use it
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
-		Value:    s.keys.NewSession(),
+		Value:    s.keys.NewSession(s.store.Get().PasswordHash),
 		Path:     "/",
 		MaxAge:   int(auth.SessionTTL.Seconds()),
 		HttpOnly: true,
@@ -688,7 +688,7 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	cur := s.store.Get()
-	next := cur
+	next := s.store.Get() // its own copy: cur must keep the saved secrets restored below
 	if err := readJSON(r, &next); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -823,6 +823,8 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	// Every other session is now signed out; keep this one signed in.
+	s.setSession(w, r)
 	writeJSON(w, map[string]bool{"ok": true})
 }
 

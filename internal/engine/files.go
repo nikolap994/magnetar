@@ -110,14 +110,41 @@ func (e *Engine) FolderPath(hash string) (string, error) {
 
 // IsExecutable reports whether a file name looks like a program or script,
 // which Magnetar never opens directly (torrent content is untrusted).
+//
+// The name comes from the torrent, not the disk, so every name Windows could
+// act on is checked: Windows drops trailing dots and spaces ("evil.exe." is
+// written as evil.exe) and treats "evil.exe:x" as a stream of evil.exe.
 func IsExecutable(name string) bool {
-	ext := strings.ToLower(path.Ext(strings.TrimSuffix(name, ".part")))
+	base := name[strings.LastIndexAny(name, `/\`)+1:]
+	names := []string{base}
+	if i := strings.IndexByte(base, ':'); i >= 0 {
+		names = append(names, base[:i])
+	}
+	for _, n := range names {
+		for range 2 { // "x.exe.part" and "x.exe. .part" both end up as x.exe
+			n = strings.TrimSuffix(strings.TrimRight(n, ". "), ".part")
+		}
+		if executableExt(strings.ToLower(path.Ext(strings.TrimRight(n, ". ")))) {
+			return true
+		}
+	}
+	return false
+}
+
+func executableExt(ext string) bool {
 	switch ext {
-	case ".exe", ".com", ".bat", ".cmd", ".msi", ".msp", ".msix", ".appx", ".scr", ".pif", ".cpl",
-		".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta", ".lnk", ".url",
-		".reg", ".jar", ".dll", ".sys", ".inf", ".sh", ".bash", ".zsh", ".run", ".bin", ".appimage",
-		".desktop", ".deb", ".rpm", ".py", ".pl", ".rb", ".command", ".app", ".dmg", ".pkg",
-		".iso", ".img", ".vhd", ".vhdx", ".html", ".htm", ".svg", ".xhtml", ".mht", ".chm":
+	case ".exe", ".com", ".bat", ".cmd", ".msi", ".msp", ".msix", ".msixbundle", ".appx", ".appxbundle",
+		".appinstaller", ".scr", ".pif", ".cpl", ".msc", ".application", ".appref-ms", ".gadget",
+		".ps1", ".psm1", ".psc1", ".ps1xml", ".vb", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".ws",
+		".wsc", ".sct", ".hta", ".lnk", ".url", ".scf", ".library-ms", ".searchconnector-ms",
+		".settingcontent-ms", ".diagcab", ".reg", ".ins", ".isp", ".hlp", ".jar", ".jnlp", ".xbap",
+		".dll", ".sys", ".inf", ".xll", ".xla", ".xlam", ".docm", ".dotm", ".xlsm", ".xltm", ".pptm",
+		".potm", ".ppsm", ".sldm", ".accde", ".mde", ".ade", ".adp",
+		".sh", ".bash", ".zsh", ".ksh", ".csh", ".fish", ".run", ".bin", ".appimage", ".desktop",
+		".flatpakref", ".flatpakrepo", ".deb", ".rpm", ".py", ".pyw", ".pyz", ".pl", ".rb", ".php", ".lua",
+		".command", ".terminal", ".fileloc", ".webloc", ".inetloc", ".app", ".dmg", ".pkg", ".mpkg",
+		".iso", ".img", ".vhd", ".vhdx", ".html", ".htm", ".shtml", ".xht", ".xhtml", ".svg",
+		".mht", ".mhtml", ".chm":
 		return true
 	}
 	return false

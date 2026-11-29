@@ -81,7 +81,7 @@ func (s *Server) Run(ctx context.Context) error {
 	mux.HandleFunc("POST /dlna/control/cms", s.handleCMS)
 	mux.HandleFunc("GET /dlna/media/{hash}/{index}", s.handleMedia)
 	mux.HandleFunc("HEAD /dlna/media/{hash}/{index}", s.handleMedia)
-	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	srv := &http.Server{Handler: lanOnly(mux), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	go s.ssdp(ctx)
 	go func() { //nolint:gosec // runs after ctx is done; shutdown needs its own deadline
 		<-ctx.Done()
@@ -94,6 +94,28 @@ func (s *Server) Run(ctx context.Context) error {
 		return err
 	}
 	return nil
+}
+
+// lanOnly answers this computer and devices on its own networks only. TVs
+// cannot sign in, so the list of downloads and the media must not be served to
+// the internet (a server without a firewall, a public IPv6 address).
+func lanOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !lanClient(r.RemoteAddr) {
+			http.Error(w, "only devices on this network can use the media server", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func lanClient(remote string) bool {
+	if host, _, err := net.SplitHostPort(remote); err == nil {
+		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+			return true // a media player on this computer
+		}
+	}
+	return engine.PrivateLANClient(remote)
 }
 
 func writeXML(w http.ResponseWriter, body string) {
@@ -114,7 +136,7 @@ func xmlEscape(v string) string {
 // handleMedia streams a torrent file to the TV, with ranges for seeking.
 func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
 	idx, err := strconv.Atoi(r.PathValue("index"))
-	if err != nil || idx < 0 {
+	if err != nil || idx < 0 || s.skipped(r.PathValue("hash"), idx) {
 		http.NotFound(w, r)
 		return
 	}
@@ -133,6 +155,21 @@ func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("transferMode.dlna.org", "Streaming")
 	w.Header().Set("contentFeatures.dlna.org", "DLNA.ORG_OP=01;DLNA.ORG_CI=0")
 	http.ServeContent(w, r, f.Name, time.Time{}, f)
+}
+
+// skipped reports a file the user chose not to download (or one that does not
+// exist). Streaming reads ahead, so serving it would download it after all.
+func (s *Server) skipped(hash string, index int) bool {
+	d, err := s.eng.Detail(hash)
+	if err != nil {
+		return true
+	}
+	for _, f := range d.Files {
+		if f.Index == index {
+			return f.Priority == engine.PrioritySkip
+		}
+	}
+	return true
 }
 
 // --- ContentDirectory ---
@@ -260,9 +297,7 @@ func (s *Server) browse(host, id string, metadata bool, start, count int) (didl 
 		_, items, _ = s.children(host, id)
 	}
 	total = len(items)
-	if start > total {
-		start = total
-	}
+	start = min(max(start, 0), total) // StartingIndex comes from the network: -1 must not panic
 	items = items[start:]
 	if count > 0 && count < len(items) {
 		items = items[:count]

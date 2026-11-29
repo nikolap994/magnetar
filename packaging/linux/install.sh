@@ -23,7 +23,8 @@ install -m 0755 "$SRC_DIR/magnetar" "$BIN_DIR/magnetar"
 "$BIN_DIR/magnetar" register
 
 if [ "${1:-}" = "--service" ]; then
-  mkdir -p "$UNIT_DIR"
+  # The sandbox below only allows writing to folders that exist when it starts.
+  mkdir -p "$UNIT_DIR" "$HOME/Downloads"
   cat > "$UNIT_DIR/magnetar.service" <<UNIT
 [Unit]
 Description=Magnetar BitTorrent client
@@ -37,7 +38,7 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=%h/Downloads %h/.config/magnetar %h/.local/share/magnetar
+ReadWritePaths=-%h/Downloads -%h/.config/magnetar -%h/.local/share/magnetar
 RestrictSUIDSGID=yes
 LockPersonality=yes
 
@@ -47,6 +48,8 @@ UNIT
   systemctl --user daemon-reload
   systemctl --user enable --now magnetar.service
   echo "Service enabled. Open http://127.0.0.1:8899 (set a password with: magnetar passwd)"
+  echo "Downloading outside ~/Downloads (e.g. /mnt/media)? The service may only write there once you allow it:"
+  echo "  systemctl --user edit magnetar   # add: [Service] ReadWritePaths=/mnt/media"
 fi
 
 case ":$PATH:" in *":$BIN_DIR:"*) ;; *) echo "Note: add $BIN_DIR to your PATH." ;; esac

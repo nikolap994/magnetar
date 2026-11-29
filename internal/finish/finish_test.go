@@ -22,6 +22,52 @@ func TestExpand(t *testing.T) {
 	}
 }
 
+func TestExpandKeepsTheProgramYours(t *testing.T) {
+	tor := Torrent{Name: "evil.exe", SavePath: "/dl"}
+	if _, err := Expand(`%F --run`, tor); err == nil {
+		t.Fatal("a file from the torrent was accepted as the program")
+	}
+	if args, err := Expand(`echo %%N`, tor); err != nil || args[1] != "%N" {
+		t.Fatalf("%%%%N must stay a literal %%N: %q %v", args, err)
+	}
+}
+
+func TestCheckBatch(t *testing.T) {
+	inject := []string{`x" & calc & "`}
+	if err := checkBatch("windows", `C:\scripts\done.bat`, inject); err == nil {
+		t.Error("a name that runs commands in cmd.exe reached a .bat file")
+	}
+	if err := checkBatch("windows", `C:\scripts\done.CMD`, []string{"100% done"}); err == nil {
+		t.Error("% must be refused too: cmd.exe expands %VARIABLES%")
+	}
+	if err := checkBatch("windows", `scripts\done`, inject); err == nil {
+		t.Error("a path Windows resolves only when starting may be a .bat")
+	}
+	for _, ok := range []struct{ goos, prog string }{
+		{"windows", `C:\scripts\done.exe`}, {"linux", "/home/u/done.bat"}, {"windows", `C:\scripts\done.bat`},
+	} {
+		vals := inject
+		if ok.prog == `C:\scripts\done.bat` {
+			vals = []string{"Plain Name 2024"}
+		}
+		if err := checkBatch(ok.goos, ok.prog, vals); err != nil {
+			t.Errorf("%s %s: %v", ok.goos, ok.prog, err)
+		}
+	}
+}
+
+func TestHeadBufferIsBounded(t *testing.T) {
+	var h headBuffer
+	for range 1000 {
+		if n, err := h.Write([]byte("0123456789")); n != 10 || err != nil {
+			t.Fatal("writes must look complete to the program")
+		}
+	}
+	if len(h.b) != 500 {
+		t.Fatalf("kept %d bytes", len(h.b))
+	}
+}
+
 func TestCancel(t *testing.T) {
 	ran := ""
 	r := New(slog.New(slog.DiscardHandler), func() { ran = "quit" })

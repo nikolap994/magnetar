@@ -19,12 +19,14 @@ func RevealPath(p string) error {
 }
 
 func startExplorer(cmdline string) error {
-	if strings.ContainsAny(cmdline[len("explorer.exe"):], "\x00\n\r") {
+	// Paths built from torrent metadata can contain a quote even though no real
+	// file can; one would end the quoted path and pass explorer extra arguments.
+	if strings.ContainsAny(cmdline[len("explorer.exe"):], "\x00\n\r") || strings.Count(cmdline, `"`) != 2 {
 		return syscall.EINVAL
 	}
 	cmd := exec.Command("explorer.exe")
-	// Windows paths cannot contain quotes, so quoting them is safe; this keeps
-	// explorer's unusual /select, syntax intact.
+	// With no quote inside the path, quoting it keeps explorer's unusual
+	// /select, syntax intact.
 	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: cmdline}
 	if err := cmd.Start(); err != nil {
 		return err

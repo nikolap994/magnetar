@@ -343,7 +343,7 @@ func (m *Manager) refresh(ctx context.Context, id string, force bool) {
 		m.saveOrLogLocked()
 		m.mu.Unlock()
 		if err != nil {
-			m.log.Warn("RSS feed", "url", logsafe.String(f.URL), "err", logsafe.Err(err))
+			m.log.Warn("RSS feed", "feed", logsafe.String(f.Title), "url", logsafe.URL(f.URL), "err", logsafe.Err(err))
 		}
 	}
 	m.apply(ctx)

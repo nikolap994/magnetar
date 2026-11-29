@@ -15,6 +15,32 @@ import (
 	"time"
 )
 
+func TestCleanupDownloadsKeepsRecentOnes(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp) // os.TempDir on Unix
+	t.Setenv("TMP", tmp)    // and on Windows
+	t.Setenv("TEMP", tmp)
+	old := filepath.Join(tmp, "magnetar-update-old")
+	recent := filepath.Join(tmp, "magnetar-update-recent")
+	other := filepath.Join(tmp, "someone-else")
+	for _, d := range []string{old, recent, other} {
+		os.MkdirAll(d, 0o700)
+		os.WriteFile(filepath.Join(d, "setup.exe"), []byte("x"), 0o600)
+	}
+	long := time.Now().Add(-2 * time.Hour)
+	os.Chtimes(old, long, long)
+	os.Chtimes(other, long, long)
+	CleanupDownloads()
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Error("old installer kept")
+	}
+	for _, d := range []string{recent, other} {
+		if _, err := os.Stat(d); err != nil {
+			t.Errorf("%s removed", filepath.Base(d))
+		}
+	}
+}
+
 func TestNewer(t *testing.T) {
 	cases := []struct {
 		cand, cur string

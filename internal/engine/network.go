@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"sort"
+	"strings"
 	"syscall"
 	"time"
 
@@ -187,6 +188,53 @@ func (e *Engine) checkInterfaceLocked(now time.Time) {
 	}
 }
 
+// PrivateLANClient reports whether remote (a request's RemoteAddr) is a
+// private address on one of this computer's own networks: the home or office
+// network, not the internet and not a guest on some other private network.
+func PrivateLANClient(remote string) bool {
+	host, _, err := net.SplitHostPort(remote)
+	if err != nil {
+		return false
+	}
+	host, _, _ = strings.Cut(host, "%")
+	ip := net.ParseIP(host)
+	if ip == nil || !ip.IsPrivate() {
+		return false
+	}
+	ifs, err := net.Interfaces()
+	if err != nil {
+		return false
+	}
+	var subnets []*net.IPNet
+	for _, ifc := range ifs {
+		if ifc.Flags&net.FlagUp == 0 {
+			continue
+		}
+		addrs, err := ifc.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, addr := range addrs {
+			if subnet, ok := addr.(*net.IPNet); ok && subnet.IP.IsPrivate() {
+				subnets = append(subnets, subnet)
+			}
+		}
+	}
+	return privateLANContains(ip, subnets)
+}
+
+func privateLANContains(ip net.IP, subnets []*net.IPNet) bool {
+	if ip == nil || !ip.IsPrivate() {
+		return false
+	}
+	for _, subnet := range subnets {
+		if subnet.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
 // refuseSpecialAddrs stops web requests from reaching link-local addresses
 // (including cloud metadata services such as 169.254.169.254), multicast and
 // unspecified addresses. Home-network and local services stay reachable,
@@ -230,5 +278,16 @@ func (e *Engine) HTTPClient() *http.Client {
 			return nil, errors.New("the VPN connection is down")
 		}
 	}
-	return &http.Client{Transport: tr, Timeout: 90 * time.Second}
+	return &http.Client{Transport: tr, Timeout: 90 * time.Second, CheckRedirect: noReferer}
+}
+
+// noReferer follows redirects without telling the next site the previous
+// address: feed and indexer addresses carry passkeys and API keys in their
+// query, and Go would otherwise send them along as the Referer.
+func noReferer(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	req.Header.Del("Referer")
+	return nil
 }

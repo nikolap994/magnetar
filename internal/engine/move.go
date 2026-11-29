@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"syscall"
 
 	"github.com/anacrolix/torrent/metainfo"
@@ -23,15 +22,17 @@ func (e *Engine) SetCategory(category string, hashes ...string) error {
 	if category != "" && !e.settings.HasCategory(category) {
 		return fmt.Errorf("unknown category %q", category)
 	}
+	var errs []error
 	for _, h := range hashes {
 		m, err := e.get(h)
 		if err != nil {
-			return err
+			errs = append(errs, err)
+			continue
 		}
 		m.rec.Category = category
 	}
 	e.dirty = true
-	return nil
+	return errors.Join(errs...)
 }
 
 // Move relocates torrents' data to dest in the background ("Set location").
@@ -187,8 +188,9 @@ func isCrossDevice(err error) bool {
 	if errors.Is(le.Err, syscall.EXDEV) {
 		return true
 	}
-	// ERROR_NOT_SAME_DEVICE (17) on Windows.
-	return runtime.GOOS == "windows" && strings.Contains(strings.ToLower(le.Err.Error()), "different disk drive")
+	// ERROR_NOT_SAME_DEVICE (17) on Windows. Compare the code, not the message:
+	// the message is translated on non-English Windows. (17 is EEXIST elsewhere.)
+	return runtime.GOOS == "windows" && errors.Is(le.Err, syscall.Errno(17))
 }
 
 // copyTree copies a file or directory without following symlinks.

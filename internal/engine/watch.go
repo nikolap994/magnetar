@@ -39,6 +39,8 @@ func (e *Engine) scanWatchDir(dir, category string, paused bool) (added int) {
 	if err != nil {
 		return 0
 	}
+	skip := map[string]time.Time{} // replaces e.watchSkip: files that are gone are forgotten
+	defer func() { e.watchSkip = skip }()
 	for _, de := range entries {
 		name := de.Name()
 		if !de.Type().IsRegular() || !strings.EqualFold(filepath.Ext(name), ".torrent") {
@@ -49,6 +51,10 @@ func (e *Engine) scanWatchDir(dir, category string, paused bool) (added int) {
 			continue
 		}
 		path := filepath.Join(dir, name)
+		if t, ok := e.watchSkip[path]; ok && t.Equal(info.ModTime()) {
+			skip[path] = t // handled before; renaming it failed
+			continue
+		}
 		data, err := readSmallFile(path)
 		suffix := ".added"
 		if err == nil {
@@ -66,7 +72,10 @@ func (e *Engine) scanWatchDir(dir, category string, paused bool) (added int) {
 			e.log.Warn("watch folder", "file", logSafe(name), "err", logSafe(err.Error()))
 		}
 		if err := os.Rename(path, path+suffix); err != nil {
-			e.log.Warn("watch folder rename", "file", logSafe(name), "err", err)
+			// A read-only watch folder (a Docker ":ro" mount, a share): remember the
+			// file rather than reading, adding and logging it every 5 seconds.
+			skip[path] = info.ModTime()
+			e.log.Warn("watch folder rename (the file is skipped until it changes)", "file", logSafe(name), "err", err)
 		}
 	}
 	return added

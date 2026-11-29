@@ -108,23 +108,32 @@ func (k *Keyring) ConsumeLaunchToken(tok string) bool {
 	return true
 }
 
-// NewSession returns a signed session value.
-func (k *Keyring) NewSession() string {
+// NewSession returns a signed session value. gen is the current password hash
+// ("" without a password): changing the password signs every session made
+// with the old one out, so a leaked cookie does not outlive the password.
+func (k *Keyring) NewSession(gen string) string {
 	payload := make([]byte, 8+16)
 	binary.BigEndian.PutUint64(payload, uint64(time.Now().Add(SessionTTL).Unix()))
 	rand.Read(payload[8:])
 	p := b64.EncodeToString(payload)
-	return p + "." + b64.EncodeToString(k.mac("session", p))
+	return p + "." + b64.EncodeToString(k.sessionMAC(gen, p))
 }
 
-// ValidSession checks a session value's signature and expiry.
-func (k *Keyring) ValidSession(v string) bool {
+func (k *Keyring) sessionMAC(gen, p string) []byte {
+	if gen == "" {
+		return k.mac("session", p) // as before passwords counted, so no-password sessions stay valid
+	}
+	return k.mac("session", gen, p)
+}
+
+// ValidSession checks a session value's signature, expiry and password (gen).
+func (k *Keyring) ValidSession(v, gen string) bool {
 	p, s, ok := strings.Cut(v, ".")
 	if !ok {
 		return false
 	}
 	sig, err := b64.DecodeString(s)
-	if err != nil || !hmac.Equal(sig, k.mac("session", p)) {
+	if err != nil || !hmac.Equal(sig, k.sessionMAC(gen, p)) {
 		return false
 	}
 	payload, err := b64.DecodeString(p)

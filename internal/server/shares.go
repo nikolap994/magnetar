@@ -6,13 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"mime"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/nikolap994/magnetar/internal/engine"
 )
 
 const (
@@ -165,52 +166,8 @@ func (s *Server) handleRevokeShare(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
-func privateLANClient(remote string) bool {
-	host, _, err := net.SplitHostPort(remote)
-	if err != nil {
-		return false
-	}
-	host, _, _ = strings.Cut(host, "%")
-	ip := net.ParseIP(host)
-	if ip == nil || !ip.IsPrivate() {
-		return false
-	}
-	ifs, err := net.Interfaces()
-	if err != nil {
-		return false
-	}
-	var subnets []*net.IPNet
-	for _, ifc := range ifs {
-		if ifc.Flags&net.FlagUp == 0 {
-			continue
-		}
-		addrs, err := ifc.Addrs()
-		if err != nil {
-			continue
-		}
-		for _, addr := range addrs {
-			if subnet, ok := addr.(*net.IPNet); ok && subnet.IP.IsPrivate() {
-				subnets = append(subnets, subnet)
-			}
-		}
-	}
-	return privateLANContains(ip, subnets)
-}
-
-func privateLANContains(ip net.IP, subnets []*net.IPNet) bool {
-	if ip == nil || !ip.IsPrivate() {
-		return false
-	}
-	for _, subnet := range subnets {
-		if subnet.Contains(ip) {
-			return true
-		}
-	}
-	return false
-}
-
 func (s *Server) handleSharedDownload(w http.ResponseWriter, r *http.Request) {
-	if !privateLANClient(r.RemoteAddr) {
+	if !engine.PrivateLANClient(r.RemoteAddr) {
 		writeErr(w, http.StatusForbidden, errors.New("file shares are available only from the same private network"))
 		return
 	}

@@ -631,18 +631,25 @@ func Load(dir string) (*Store, error) {
 	return st, nil
 }
 
+// clone copies the slices, so a copy can be changed (or decoded into: JSON
+// reuses a slice's array) without touching the original.
+func (s Settings) clone() Settings {
+	s.AllowedHosts = append([]string(nil), s.AllowedHosts...)
+	s.Categories = append([]Category(nil), s.Categories...)
+	s.Indexers = append([]Indexer(nil), s.Indexers...)
+	return s
+}
+
 // Get returns a copy of the current settings.
 func (st *Store) Get() Settings {
 	st.mu.RLock()
 	defer st.mu.RUnlock()
-	s := st.cur
-	s.AllowedHosts = append([]string(nil), st.cur.AllowedHosts...)
-	s.Categories = append([]Category(nil), st.cur.Categories...)
-	return s
+	return st.cur.clone()
 }
 
 // Update validates and saves new settings.
 func (st *Store) Update(s Settings) error {
+	s = s.clone()
 	if err := s.Validate(); err != nil {
 		return err
 	}

@@ -11,6 +11,23 @@ import (
 	"github.com/nikolap994/magnetar/internal/config"
 )
 
+// examplePasswords are the placeholders in compose.yaml and the README. Copied
+// as they are, they would be a password anyone can look up.
+var examplePasswords = []string{"change-me-please", "choose-a-password"}
+
+// examplePasswordInUse reports a server whose password is still one of them.
+func examplePasswordInUse(s config.Settings) bool {
+	if s.PasswordHash == "" || config.IsLoopback(s.WebHost) {
+		return false
+	}
+	for _, pw := range examplePasswords {
+		if auth.VerifyPassword(s.PasswordHash, pw) {
+			return true
+		}
+	}
+	return false
+}
+
 // applyEnv lets containers and service managers configure Magnetar without
 // the UI:
 //
@@ -26,6 +43,9 @@ func applyEnv(store *config.Store) error {
 	if pw := os.Getenv("MAGNETAR_PASSWORD"); pw != "" && s.PasswordHash == "" {
 		if len(pw) < 8 {
 			return fmt.Errorf("MAGNETAR_PASSWORD must have at least 8 characters")
+		}
+		if slices.Contains(examplePasswords, pw) {
+			return fmt.Errorf("MAGNETAR_PASSWORD is still the example from the documentation; choose your own password")
 		}
 		h, err := auth.HashPassword(pw)
 		if err != nil {

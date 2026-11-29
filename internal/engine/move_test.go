@@ -1,8 +1,11 @@
 package engine
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"syscall"
 	"testing"
 
 	"github.com/anacrolix/torrent/metainfo"
@@ -15,6 +18,21 @@ func write(t *testing.T, p, data string) {
 	}
 	if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Moving to another drive falls back to copying. On Windows that is detected by
+// the error code: the message is translated on non-English systems.
+func TestIsCrossDevice(t *testing.T) {
+	if !isCrossDevice(&os.LinkError{Op: "rename", Err: syscall.EXDEV}) {
+		t.Error("EXDEV is a move to another device")
+	}
+	notSameDevice := &os.LinkError{Op: "rename", Err: syscall.Errno(17)}
+	if got, want := isCrossDevice(notSameDevice), runtime.GOOS == "windows"; got != want {
+		t.Errorf("errno 17: got %v, want %v (ERROR_NOT_SAME_DEVICE on Windows, EEXIST elsewhere)", got, want)
+	}
+	if isCrossDevice(errors.New("rename: different disk drive")) {
+		t.Error("an error without a code is not a cross-device move")
 	}
 }
 

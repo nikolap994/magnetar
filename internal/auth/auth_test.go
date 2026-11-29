@@ -70,21 +70,38 @@ func TestTokensBoundToSecret(t *testing.T) {
 	if b.ConsumeLaunchToken(a.NewLaunchToken()) {
 		t.Fatal("token from another keyring accepted")
 	}
-	if b.ValidSession(a.NewSession()) {
+	if b.ValidSession(a.NewSession(""), "") {
 		t.Fatal("session from another keyring accepted")
 	}
 }
 
 func TestSession(t *testing.T) {
 	k, _ := LoadKeyring(t.TempDir())
-	s := k.NewSession()
-	if !k.ValidSession(s) {
+	s := k.NewSession("")
+	if !k.ValidSession(s, "") {
 		t.Fatal("valid session rejected")
 	}
 	for _, bad := range []string{"", ".", "abc.def", s + "x", "x" + s} {
-		if k.ValidSession(bad) {
+		if k.ValidSession(bad, "") {
 			t.Fatalf("invalid session %q accepted", bad)
 		}
+	}
+}
+
+// Changing the password must sign out every session made with the old one.
+func TestSessionEndsWithThePassword(t *testing.T) {
+	k, _ := LoadKeyring(t.TempDir())
+	oldHash, _ := HashPassword("first password")
+	newHash, _ := HashPassword("second password")
+	s := k.NewSession(oldHash)
+	if !k.ValidSession(s, oldHash) {
+		t.Fatal("valid session rejected")
+	}
+	if k.ValidSession(s, newHash) || k.ValidSession(s, "") {
+		t.Fatal("session outlived the password it was made with")
+	}
+	if k.ValidSession(k.NewSession(""), newHash) {
+		t.Fatal("a session from before the password was set still works")
 	}
 }
 
@@ -92,7 +109,7 @@ func TestKeyringPersists(t *testing.T) {
 	dir := t.TempDir()
 	a, _ := LoadKeyring(dir)
 	b, _ := LoadKeyring(dir)
-	if !b.ValidSession(a.NewSession()) {
+	if !b.ValidSession(a.NewSession(""), "") {
 		t.Fatal("keyring not persisted")
 	}
 }

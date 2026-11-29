@@ -356,7 +356,7 @@
               <p class="muted small">You get a minute to cancel before it happens.</p>
               <label class="field"><span>Run a program for every finished download <em>(optional)</em></span>
                 <input name="onCompleteCommand" type="text" spellcheck="false" placeholder='e.g. /home/you/bin/organize "%F"'></label>
-              <p class="muted small"><code>%N</code> name · <code>%F</code> file or folder · <code>%D</code> save folder · <code>%I</code> info hash · <code>%L</code> category · <code>%G</code> tags. Runs without a shell. These two settings can only be changed on this computer.</p>
+              <p class="muted small"><code>%N</code> name · <code>%F</code> file or folder · <code>%D</code> save folder · <code>%I</code> info hash · <code>%L</code> category · <code>%G</code> tags. Runs without a shell; scripts can read the same values safely from <code>MAGNETAR_TORRENT_NAME</code>, <code>_PATH</code>, <code>_SAVE_PATH</code>, <code>_HASH</code>, <code>_CATEGORY</code> and <code>_TAGS</code>. These two settings can only be changed on this computer.</p>
             </div>
             <div class="card">
               <h3>Queue</h3>

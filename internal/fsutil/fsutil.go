@@ -61,18 +61,10 @@ func Within(base string, elems ...string) (string, error) {
 		}
 	}
 	joined := filepath.Join(append([]string{base}, elems...)...)
+	// Join already resolved every "..": a path still outside base shows as a
+	// relative path that climbs out, or an absolute one (another drive).
 	rel, err := filepath.Rel(base, joined)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
-		return "", fmt.Errorf("%w: %q", ErrOutside, joined)
-	}
-	if joined == base {
-		return joined, nil
-	}
-	prefix := base
-	if !strings.HasSuffix(prefix, string(filepath.Separator)) {
-		prefix += string(filepath.Separator)
-	}
-	if !strings.HasPrefix(joined, prefix) {
 		return "", fmt.Errorf("%w: %q", ErrOutside, joined)
 	}
 	return joined, nil

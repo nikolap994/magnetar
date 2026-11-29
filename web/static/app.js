@@ -114,6 +114,9 @@ function applyCapabilities(caps = {}) {
   $$("[data-local-desktop]").forEach((el) => { el.hidden = !state.localDesktop; });
   $("#update-pill").hidden = !state.canUpdate;
   $(".update-card").hidden = !state.canUpdate;
+  // Whether this computer can allow Magnetar through its firewall (Windows).
+  state.canFirewall = false;
+  if (state.localDesktop) api("/api/remote").then((r) => { state.canFirewall = !!r.canFirewall; }).catch(() => {});
 }
 
 // overlayPending makes just-clicked actions show instantly, before the server
@@ -258,10 +261,7 @@ function connect() {
     if (n.type === "shutdown") { showStopped(); return; }
     if (n.type === "ui-add") { openAdd(n.message, true); window.focus(); return; }
     if (n.type === "ui-focus") { window.focus(); return; }
-    if (n.type === "finish") { checkFinish();
-// Whether this computer can allow Magnetar through its firewall (Windows).
-state.canFirewall = false;
-api("/api/remote").then((r) => { state.canFirewall = state.localDesktop && !!r.canFirewall; }).catch(() => {}); return; }
+    if (n.type === "finish") { checkFinish(); return; }
     if (n.type === "completed") {
       toast("Download complete: " + n.name); // the desktop notification comes from Magnetar itself
     } else if (n.type === "error") toast(n.name + ": " + n.message, "err");

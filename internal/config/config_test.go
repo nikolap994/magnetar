@@ -1,11 +1,35 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 )
+
+// The settings handler decodes the UI's body into a copy from Get. JSON reuses
+// a slice's array, so a shared array let every save wipe the indexer API keys.
+func TestGetCopyIsIndependent(t *testing.T) {
+	st, err := Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := st.Get()
+	s.Indexers = []Indexer{{Name: "a", URL: "https://a.example", APIKey: "KEY", Enabled: true}}
+	s.Categories = []Category{{Name: "tv"}}
+	if err := st.Update(s); err != nil {
+		t.Fatal(err)
+	}
+	next := st.Get()
+	body := `{"indexers":[{"name":"a","url":"https://a.example","apiKey":"","enabled":true}],"categories":[{"name":"x"}]}`
+	if err := json.Unmarshal([]byte(body), &next); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.Get(); got.Indexers[0].APIKey != "KEY" || got.Categories[0].Name != "tv" {
+		t.Fatalf("decoding into a copy changed the store: %+v %+v", got.Indexers, got.Categories)
+	}
+}
 
 func TestDefaultsValid(t *testing.T) {
 	s := Defaults()

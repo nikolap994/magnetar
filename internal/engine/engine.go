@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"math"
 	"net"
 	"os"
@@ -70,6 +71,9 @@ type Engine struct {
 	lastIfCheck      time.Time // last lookup of the bound interface
 	lastDiskCheck    time.Time
 	creates          createJobs
+	// Watch-folder files that could not be renamed after adding (read-only
+	// folder), by path and modification time. Only the watch loop uses it.
+	watchSkip map[string]time.Time
 
 	// Speed schedule: last schedule state applied, to act only on boundaries.
 	schedKnown, schedLast bool
@@ -176,7 +180,14 @@ func New(s config.Settings, dataDir string, logger *slog.Logger) (*Engine, error
 
 	recs, err := e.loadState()
 	if err != nil {
-		e.log.Warn("could not read previous session, starting fresh", "err", err)
+		// Keep the unreadable session for recovery: the next save would replace it
+		// with an empty list, losing every torrent's folder, category and tags.
+		bad := fmt.Sprintf("%s.bad-%d", e.statePath(), time.Now().Unix())
+		if os.Rename(e.statePath(), bad) == nil {
+			e.log.Error("could not read the previous session; it was kept as "+bad+", starting with an empty list", "err", err)
+		} else {
+			e.log.Error("could not read the previous session, starting with an empty list", "err", err)
+		}
 	}
 	e.mu.Lock()
 	for _, r := range recs {
@@ -833,8 +844,9 @@ func (e *Engine) Remove(deleteData bool, hashes ...string) error {
 	for _, h := range hashes {
 		m, err := e.get(h)
 		if err != nil {
-			e.mu.Unlock()
-			return err
+			// Already gone (stale selection, an app's retry): still finish the rest.
+			errs = append(errs, err)
+			continue
 		}
 		if m.moving {
 			errs = append(errs, fmt.Errorf("%q is being moved; remove it when the move has finished", m.rec.Name))
@@ -912,7 +924,7 @@ func deleteTorrentData(savePath string, info *metainfo.Info) error {
 		return os.Remove(target)
 	}
 	if info.IsDir() {
-		return os.RemoveAll(target)
+		return deleteTorrentFolder(target, info)
 	}
 	err1 := os.Remove(target)
 	err2 := os.Remove(target + ".part")
@@ -923,6 +935,42 @@ func deleteTorrentData(savePath string, info *metainfo.Info) error {
 		return err1
 	}
 	return nil
+}
+
+// deleteTorrentFolder removes a multi-file torrent's own files, then the
+// folders they leave empty. Anything else the user keeps in the folder (own
+// subtitles, notes, another torrent saved inside) stays, and so does its folder.
+// os.Root keeps every removal inside dir, even through swapped-in symlinks.
+func deleteTorrentFolder(dir string, info *metainfo.Info) error {
+	root, err := os.OpenRoot(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var errs []error
+	dirs := map[string]bool{}
+	for _, f := range info.UpvertedFiles() {
+		rel := filepath.Join(f.BestPath()...)
+		for _, p := range []string{rel, rel + ".part"} {
+			if err := root.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+				errs = append(errs, err)
+			}
+		}
+		for d := filepath.Dir(rel); d != "." && d != string(filepath.Separator); d = filepath.Dir(d) {
+			dirs[d] = true
+		}
+	}
+	// Deepest first (a child path is always longer than its parent); a folder
+	// that still holds something fails to remove and is kept.
+	order := slices.SortedFunc(maps.Keys(dirs), func(a, b string) int { return len(b) - len(a) })
+	for _, d := range order {
+		_ = root.Remove(d)
+	}
+	root.Close()
+	_ = os.Remove(dir) // the torrent folder itself, only if nothing else is left in it
+	return errors.Join(errs...)
 }
 
 // Recheck re-verifies all pieces on disk.
@@ -1236,8 +1284,15 @@ func (e *Engine) tickLocked() {
 			now := time.Now().UTC()
 			m.rec.CompletedAt = &now
 			e.dirty = true
-			e.publish(Event{Type: "completed", Hash: h, Name: m.rec.Name})
-			if dest := e.completedDestLocked(m); dest != "" {
+			// Only a download that actually received data has finished: one found
+			// complete on disk (imported, re-added) must not run the user's command,
+			// notify, or start the finish countdown once per torrent.
+			downloaded := d > 0
+			if downloaded {
+				e.publish(Event{Type: "completed", Hash: h, Name: m.rec.Name})
+			}
+			// Data in the incomplete folder always moves to its real folder.
+			if dest := e.completedDestLocked(m); dest != "" && (downloaded || e.finalPathLocked(m) != "") {
 				go func(h, dest string) {
 					if err := e.Move(dest, h); err != nil {
 						e.log.Warn("move completed download", "err", err)

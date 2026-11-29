@@ -147,7 +147,7 @@ func Parse(body []byte, indexer string) ([]Result, error) {
 	}
 	out := make([]Result, 0, len(doc.Channel.Items))
 	for _, it := range doc.Channel.Items {
-		r := Result{Title: clean(it.Title), Indexer: indexer, Size: max(it.Size, it.Enclosure.Length), Page: it.Comments}
+		r := Result{Title: clean(it.Title), Indexer: indexer, Size: max(it.Size, it.Enclosure.Length), Page: webPage(it.Comments)}
 		peers := -1
 		for _, a := range it.Attrs {
 			switch a.Name {
@@ -189,6 +189,16 @@ func Parse(body []byte, indexer string) ([]Result, error) {
 		}
 	}
 	return out, nil
+}
+
+// webPage keeps a details page only if it is an http(s) address: the indexer
+// chooses it and the UI turns it into a link.
+func webPage(s string) string {
+	s = strings.TrimSpace(s)
+	if l := strings.ToLower(s); strings.HasPrefix(l, "http://") || strings.HasPrefix(l, "https://") {
+		return s
+	}
+	return ""
 }
 
 func firstWeb(urls ...string) string {
@@ -240,6 +250,7 @@ func Fetch(ctx context.Context, base *http.Client, link string) (torrent []byte,
 		if len(via) > 5 {
 			return errors.New("too many redirects")
 		}
+		req.Header.Del("Referer") // the indexer's download link holds its API key
 		return nil
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)

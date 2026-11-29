@@ -41,6 +41,12 @@ func Send(ctx context.Context, client *http.Client, s config.Settings, title, bo
 func do(client *http.Client, req *http.Request, what string) error {
 	resp, err := client.Do(req)
 	if err != nil {
+		// Drop the address: it holds the bot token or the webhook's secret, and
+		// this error reaches the log and the browser.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
 		return fmt.Errorf("%s: %w", what, err)
 	}
 	defer resp.Body.Close()

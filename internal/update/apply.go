@@ -139,6 +139,18 @@ func CleanupOld() {
 	}
 }
 
+// CleanupDownloads removes the installers earlier updates left in the temp
+// folder, which Windows never empties. Ones from the last hour may still be
+// installing and stay. Lstat skips a planted symlink; RemoveAll follows none.
+func CleanupDownloads() {
+	dirs, _ := filepath.Glob(filepath.Join(os.TempDir(), "magnetar-update-*"))
+	for _, d := range dirs {
+		if fi, err := os.Lstat(d); err == nil && fi.IsDir() && time.Since(fi.ModTime()) > time.Hour {
+			_ = os.RemoveAll(d)
+		}
+	}
+}
+
 // Relaunch starts a new Magnetar process with the same flags, for settings
 // that need a restart. The new process waits for this one to exit, so the
 // caller should shut down right after.

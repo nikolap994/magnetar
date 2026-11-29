@@ -1,7 +1,6 @@
 package server
 
 import (
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -37,25 +36,6 @@ func TestShareStoreExpiresAndRevokesLinks(t *testing.T) {
 	}
 }
 
-func TestPrivateLANContainsOnlyMatchingPrivateSubnets(t *testing.T) {
-	_, lan, err := net.ParseCIDR("192.168.10.0/24")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tt := range []struct {
-		ip   string
-		want bool
-	}{
-		{"192.168.10.22", true},
-		{"192.168.11.22", false},
-		{"203.0.113.22", false},
-	} {
-		if got := privateLANContains(net.ParseIP(tt.ip), []*net.IPNet{lan}); got != tt.want {
-			t.Errorf("privateLANContains(%q) = %v, want %v", tt.ip, got, tt.want)
-		}
-	}
-}
-
 func TestShareCreationRequiresLANAccess(t *testing.T) {
 	s, keys := newTestServer(t)
 	req := httptest.NewRequest("POST", "/api/shares", strings.NewReader(`{"hash":"`+strings.Repeat("a", 40)+`","index":0}`))
@@ -63,7 +43,7 @@ func TestShareCreationRequiresLANAccess(t *testing.T) {
 	req.RemoteAddr = "127.0.0.1:5000"
 	req.Header.Set(csrfHeader, "1")
 	req.Header.Set("Content-Type", "application/json")
-	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: keys.NewSession()})
+	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: keys.NewSession("")})
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "enable local network access") {
