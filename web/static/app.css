@@ -411,7 +411,9 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); box-sha
 .dialog form { display: flex; flex-direction: column; padding: 20px 22px; }
 .dialog header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
 .dialog header h2 { margin: 0; font-size: 17px; }
-.dialog footer { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--line); }
+.dialog footer { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--line);
+  /* Stay in view when the content (e.g. a magnet's file list) makes the dialog scroll. */
+  position: sticky; bottom: 0; z-index: 1; background: var(--panel); margin-bottom: -20px; padding-bottom: 20px; }
 .dialog footer .error { margin-right: auto; }
 .dropzone {
   border: 1.5px dashed var(--line-2); border-radius: var(--radius);
@@ -876,6 +878,7 @@ input[type=time] { width: 100%; background: var(--panel); color: var(--text); bo
   .t-name .n { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .two, .three, .row2 { grid-template-columns: 1fr; }
   .dialog form { padding: 16px 14px; }
+  .dialog footer { margin-bottom: -16px; padding-bottom: 16px; }
   .dialog.rss header { flex-wrap: wrap; }
   .settings { grid-template-columns: 1fr; min-height: 0; }
   .detail { width: 100vw; }
