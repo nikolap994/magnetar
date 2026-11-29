@@ -11,7 +11,6 @@ Windows · macOS · Ubuntu/Debian · Docker · No ads · No telemetry
 [![CI](https://github.com/nikolap994/magnetar/actions/workflows/ci.yml/badge.svg)](https://github.com/nikolap994/magnetar/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/nikolap994/magnetar/actions/workflows/codeql.yml/badge.svg)](https://github.com/nikolap994/magnetar/actions/workflows/codeql.yml)
 [![Release](https://img.shields.io/github/v/release/nikolap994/magnetar?sort=semver)](https://github.com/nikolap994/magnetar/releases/latest)
-[![Go Report Card](https://goreportcard.com/badge/github.com/nikolap994/magnetar)](https://goreportcard.com/report/github.com/nikolap994/magnetar)
 [![License: MIT](https://img.shields.io/badge/license-MIT-8b5cf6.svg)](LICENSE)
 
 <img src="docs/screenshot-list.png" alt="Magnetar desktop torrent list with categories, progress and live speeds" width="900">
